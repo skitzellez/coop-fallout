@@ -277,6 +277,14 @@ namespace LocalCoop
 				a_state->Gamepad = hidPad;
 				return ERROR_SUCCESS;
 			}
+			// A PlayStation controller that is asleep or still pairing: keep reporting an idle
+			// controller. If the game sees it unplugged it stops listening, and a controller that
+			// wakes up later is not picked up at the title screen.
+			if (usePlayStation && a_index == 0) {
+				a_state->dwPacketNumber = packet;
+				a_state->Gamepad = {};
+				return ERROR_SUCCESS;
+			}
 			return ERROR_DEVICE_NOT_CONNECTED;
 		}
 
@@ -378,6 +386,15 @@ namespace LocalCoop
 
 	void Install()
 	{
+		// Tell the launcher which process is which player.
+		if (Player() > 0) {
+			PWSTR docs = nullptr;
+			if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs))) {
+				std::ofstream file{ std::filesystem::path{ docs } / "My Games" / "Fallout4" / "F4SE" / std::format("F4Multiplayer{}.pid", Suffix()), std::ios::trunc };
+				file << GetCurrentProcessId();
+				CoTaskMemFree(docs);
+			}
+		}
 		const auto& settings = Config::Get();
 		if (Player() == 0 && settings.input == "both" && !settings.playStationPads) {
 			return;  // an ordinary game: leave input alone
