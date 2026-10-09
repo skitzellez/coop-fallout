@@ -1,5 +1,7 @@
 #include "game/WeaponFire.h"
 
+#include "game/Spawned.h"
+
 #include "Protocol.h"
 
 namespace WeaponFire
@@ -51,7 +53,7 @@ namespace WeaponFire
 		RE::BSEventNotifyControl OnActorAnimationEvent(RE::BSTEventSink<RE::BSAnimationGraphEvent>* a_this, const RE::BSAnimationGraphEvent& a_event, RE::BSTEventSource<RE::BSAnimationGraphEvent>* a_source)
 		{
 			const auto actor = reinterpret_cast<RE::Actor*>(reinterpret_cast<std::uintptr_t>(a_this) - ANIM_SINK_OFFSET);
-			const auto id = actor->GetFormID();
+			const auto id = Spawned::IdOf(actor);
 			if (Protocol::IsShareableRef(id) && a_event.tag.c_str() && std::string_view{ a_event.tag.c_str() } == "WeaponFire") {
 				std::scoped_lock l{ npcLock };
 				if (npcShots.size() < MAX_PENDING_NPC_SHOTS) {

@@ -16,6 +16,7 @@
 #include "game/QuestSync.h"
 #include "game/Puppets.h"
 #include "game/RemotePlayers.h"
+#include "game/Spawned.h"
 #include "game/Story.h"
 #include "game/Attacks.h"
 #include "game/WeaponFire.h"
@@ -116,7 +117,7 @@ namespace Session
 		bool AttackerHere(const RE::PlayerCharacter* a_player, std::uint32_t a_attacker)
 		{
 			constexpr float RANGE = 10000.0f;  // about 140 m: a sniper rifle's reach
-			const auto      actor = RE::TESForm::GetFormByID<RE::Actor>(a_attacker);
+			const auto      actor = Spawned::Find<RE::Actor>(a_attacker);
 			if (!actor || !actor->Get3D() || actor->IsDead(false)) {
 				return false;
 			}
@@ -192,6 +193,7 @@ namespace Session
 					sentEquipment.reset();
 					localId = msg->playerId;
 					NpcSync::SetLocalPlayer(localId);
+					Spawned::SetLocalPlayer(localId);
 					Party::SetLocalPlayer(localId);
 					WorldSync::OnWelcome(msg->sessionId, localId, msg->friendlyFire);
 					Story::SetShared(msg->sharedStory);
@@ -246,6 +248,16 @@ namespace Session
 			case MessageType::kQuestStage:
 				if (const auto msg = Protocol::DecodeQuestStage(a_data)) {
 					QuestSync::Apply(*msg);
+				}
+				break;
+			case MessageType::kActorSpawned:
+				if (const auto msg = Protocol::DecodeActorSpawn(a_data)) {
+					Spawned::Apply(*msg);
+				}
+				break;
+			case MessageType::kActorDespawned:
+				if (const auto msg = Protocol::DecodeDespawn(a_data)) {
+					Spawned::ApplyDespawn(*msg);
 				}
 				break;
 			case MessageType::kActorOwners:
@@ -441,6 +453,7 @@ namespace Session
 			RemotePlayers::RemoveAll();
 			WorldSync::Reset();
 			NpcSync::Reset();
+			Spawned::Reset();
 			Party::Reset();
 			WorldClock::Reset();
 			Voice::Reset();
@@ -654,6 +667,13 @@ namespace Session
 
 		if (welcomed) {
 			NpcSync::Frame();
+			Spawned::Frame();
+		}
+		// Before the claims and states that mention them.
+		for (auto& packet : Spawned::TakeOutgoing()) {
+			if (welcomed) {
+				client->Send(std::move(packet), true);
+			}
 		}
 		QuestSync::Frame();
 		for (auto& packet : QuestSync::TakeOutgoing()) {
@@ -711,6 +731,7 @@ namespace Session
 	{
 		RemotePlayers::DespawnAll(); WeaponFire::RemoveFlashes();
 		NpcSync::ReleaseMirrors();
+		Spawned::OnBeforeSaveOrLoad();
 		Downed::OnBeforeSave();
 	}
 
@@ -718,6 +739,7 @@ namespace Session
 	{
 		// What we knew about the world described the game before the load.
 		WorldSync::Reset();
+		Spawned::OnGameLoaded();
 		QuestSync::Rebaseline();
 		MapShare::Rebaseline();
 		Downed::OnGameLoaded();
@@ -744,7 +766,7 @@ namespace Session
 		}
 		return std::format("status={} id={} hosting={} server='{}' hash={:08X} reject='{}' world: {} players: {}",
 			       status, localId, hostedServer && hostedServer->Running(), serverAddress, contentHash,
-			       lastRejectReason, WorldSync::Describe() + " " + NpcSync::Describe() + " " + QuestSync::Describe() + " " + Story::Describe() + " " + WeaponFire::Describe() + " " + Party::Describe() + " " + WorldClock::Describe() + " " + Voice::Describe() + " " + MapShare::Describe() + " " + Conversations::Describe() + " " + Compass::Describe(), RemotePlayers::Describe()) +
+			       lastRejectReason, WorldSync::Describe() + " " + NpcSync::Describe() + " " + QuestSync::Describe() + " " + Story::Describe() + " " + WeaponFire::Describe() + " " + Party::Describe() + " " + WorldClock::Describe() + " " + Voice::Describe() + " " + MapShare::Describe() + " " + Conversations::Describe() + " " + Compass::Describe() + " " + Spawned::Describe(), RemotePlayers::Describe()) +
 		       std::format(" hits: taken={} ignored={} mult={}", hitsTaken, hitsIgnored, lastHitMult) + " " + (steamMode ? Steam::Describe() : "steam=off");
 	}
 

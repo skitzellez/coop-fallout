@@ -46,6 +46,10 @@ namespace RemotePlayers
 	// Used before saving and loading so puppets never end up in a save file.
 	void DespawnAll();
 
+	// A stand-in from an earlier moment that was never removed (its player teleported away, or
+	// it was written into a save): removes it. Returns whether it was one.
+	bool RemoveIfLeftBehind(RE::Actor* a_actor);
+
 	// Spawns, moves and despawns puppets. Call once per frame.
 	void Update();
 

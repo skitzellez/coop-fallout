@@ -1,9 +1,11 @@
 #include "game/WorldSync.h"
 
+#include "game/Hud.h"
 #include "game/NpcSync.h"
 #include "game/QuestSync.h"
 #include "game/Puppets.h"
 #include "game/RemotePlayers.h"
+#include "game/Spawned.h"
 #include "game/Story.h"
 
 namespace WorldSync
@@ -27,6 +29,26 @@ namespace WorldSync
 		std::atomic<std::uint32_t>        playerKills{ 0 };  // anything the player killed, shared or not
 		std::vector<std::uint32_t> hitInbox;
 		std::vector<std::vector<std::uint8_t>> lootInbox;  // already-encoded reports
+
+		// What we took from containers and the server hasn't numbered yet. Two players can take
+		// the same item at the same moment, each from their own game's copy of the container; the
+		// server's numbering says who was first, and the other gives it back (see GiveBack).
+		struct OwnTake
+		{
+			std::uint32_t     container = 0;
+			std::uint32_t     item = 0;
+			std::uint32_t     count = 0;
+			Clock::time_point at{};
+		};
+		std::vector<OwnTake> ownTakeInbox;   // from the event sink (inboxLock)
+		std::vector<OwnTake> unnumberedTakes;
+		std::uint32_t        takeConflicts = 0;
+		std::atomic<std::uint32_t> ourHits{ 0 };       // hits we landed on shareable actors
+		std::uint32_t              healthSent = 0;     // health reports sent after them
+		std::uint32_t              healthHeard = 0;    // health reports from other players
+		std::uint32_t              healthSet = 0;      // of those, applied to a loaded actor
+		std::uint32_t        itemsGivenBack = 0;
+		constexpr auto       TAKE_FORGET_AFTER = 15s;
 		std::vector<std::uint32_t>             pickupInbox;  // base forms picked up from the world
 		struct StandInHit
 		{
@@ -100,7 +122,7 @@ namespace WorldSync
 		// A loaded, real (not a stand-in) actor, or nullptr.
 		RE::Actor* LoadedActor(std::uint32_t a_refId)
 		{
-			const auto actor = RE::TESForm::GetFormByID<RE::Actor>(a_refId);
+			const auto actor = Spawned::Find<RE::Actor>(a_refId);
 			if (!actor || actor->IsDeleted() || actor->IsPlayerRef() || Puppets::IsPuppet(actor) || !actor->Get3D() || !actor->GetParentCell()) {
 				return nullptr;
 			}
@@ -114,7 +136,8 @@ namespace WorldSync
 			if (!InWorld() || Story::InOpening()) {  // in the opening: once they're out
 				return false;
 			}
-			const auto form = RE::TESForm::GetFormByID(a_refId);
+			const auto local = Spawned::ToLocal(a_refId);  // 0: a runtime actor we have no copy of (yet)
+			const auto form = local ? RE::TESForm::GetFormByID(local) : nullptr;
 			if (form && !form->As<RE::Actor>()) {
 				return true;  // not an actor: nothing to kill
 			}
@@ -131,7 +154,7 @@ namespace WorldSync
 
 			// The console kill goes through the engine's normal death path (death animation,
 			// ragdoll, quest/script death events), exactly as if it happened here.
-			RE::Console::ExecuteCommand(std::format("{:08X}.kill", a_refId).c_str());
+			RE::Console::ExecuteCommand(std::format("{:08X}.kill", local).c_str());
 			++applied;
 			REX::INFO("WorldSync: killed {:08X} (died in another player's world)", a_refId);
 			return true;
@@ -148,7 +171,7 @@ namespace WorldSync
 					return RE::BSEventNotifyControl::kContinue;
 				}
 
-				const auto id = ref->GetFormID();
+				const auto id = Spawned::IdOf(ref);
 				const auto actor = ref->As<RE::Actor>();
 				const auto killer = a_event.actorKiller.get();
 				const bool byPlayer = killer && killer->IsPlayerRef() && !ref->IsPlayerRef();
@@ -210,8 +233,22 @@ namespace WorldSync
 		public:
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent& a_event, RE::BSTEventSource<RE::TESHitEvent>*) override
 			{
-				const auto target = a_event.target.get();
-				const auto cause = a_event.cause.get();
+				// Gunshot hits name the attacker and the victim only in the hit data.
+				RE::TESObjectREFR*       target = a_event.target.get();
+				RE::TESObjectREFR*       cause = a_event.cause.get();
+				RE::NiPointer<RE::Actor> victimHeld;
+				RE::NiPointer<RE::Actor> aggressorHeld;
+				if (a_event.usesHitData && !target) {
+					victimHeld = a_event.hitData.target.get();
+					target = victimHeld.get();
+				}
+				if (a_event.usesHitData && !cause) {
+					aggressorHeld = a_event.hitData.aggressor.get();
+					cause = aggressorHeld.get();
+				}
+				if (static std::atomic<int> logged{ 0 }; logged++ < 60) {
+					REX::INFO("WorldSync: hit event target={:08X} cause={:08X} (event {} {}) source={:08X} hitData={} damage={:.1f}", target ? target->GetFormID() : 0, cause ? cause->GetFormID() : 0, a_event.target ? 1 : 0, a_event.cause ? 1 : 0, a_event.sourceFormID, a_event.usesHitData, a_event.usesHitData ? a_event.hitData.totalDamage : 0.0f);
+				}
 				if (!target || !cause) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
@@ -220,7 +257,7 @@ namespace WorldSync
 				// made at runtime (random encounters, spawned enemies) exist only in our game, so
 				// their hits would come from nowhere in the victim's: not passed on.
 				const bool byPlayer = cause->IsPlayerRef();
-				const auto attacker = byPlayer ? 0 : cause->GetFormID();
+				const auto attacker = byPlayer ? 0 : Spawned::IdOf(cause);
 				const auto victim = target->As<RE::Actor>();
 				if (target->IsPlayerRef() && !byPlayer) {
 					playerWasHit = true;
@@ -247,9 +284,10 @@ namespace WorldSync
 				}
 				// Only damage we dealt to others (not ourselves); each player reports their own hits.
 				const auto actor = target->As<RE::Actor>();
-				if (actor && IsShareableRef(target->GetFormID()) && !Puppets::IsPuppet(actor)) {
+				if (actor && IsShareableRef(Spawned::IdOf(target)) && !Puppets::IsPuppet(actor)) {
 					std::scoped_lock l{ inboxLock };
-					hitInbox.push_back(target->GetFormID());
+					hitInbox.push_back(Spawned::IdOf(target));
+					++ourHits;
 				}
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -278,14 +316,17 @@ namespace WorldSync
 				if (count <= 0 || count > Protocol::MAX_ITEM_COUNT) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
-				if (a_event.newContainerFormID == PLAYER_REF_ID && IsShareableRef(a_event.oldContainerFormID)) {
-					packet = Protocol::Encode(Protocol::ContainerChange{ a_event.oldContainerFormID, a_event.baseObjectFormID, -count }, Protocol::MessageType::kReportContainer);
-				} else if (a_event.oldContainerFormID == PLAYER_REF_ID && IsShareableRef(a_event.newContainerFormID)) {
-					packet = Protocol::Encode(Protocol::ContainerChange{ a_event.newContainerFormID, a_event.baseObjectFormID, count }, Protocol::MessageType::kReportContainer);
+				if (a_event.newContainerFormID == PLAYER_REF_ID && IsShareableRef(Spawned::ToNet(a_event.oldContainerFormID))) {
+					packet = Protocol::Encode(Protocol::ContainerChange{ Spawned::ToNet(a_event.oldContainerFormID), a_event.baseObjectFormID, -count }, Protocol::MessageType::kReportContainer);
+				} else if (a_event.oldContainerFormID == PLAYER_REF_ID && IsShareableRef(Spawned::ToNet(a_event.newContainerFormID))) {
+					packet = Protocol::Encode(Protocol::ContainerChange{ Spawned::ToNet(a_event.newContainerFormID), a_event.baseObjectFormID, count }, Protocol::MessageType::kReportContainer);
 				}
 				if (packet) {
 					std::scoped_lock l{ inboxLock };
 					lootInbox.push_back(std::move(*packet));
+					if (a_event.newContainerFormID == PLAYER_REF_ID) {
+						ownTakeInbox.push_back({ Spawned::ToNet(a_event.oldContainerFormID), a_event.baseObjectFormID, static_cast<std::uint32_t>(count), Clock::now() });
+					}
 				}
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -301,12 +342,12 @@ namespace WorldSync
 			{
 				const auto& target = a_event.objectActivated;
 				const auto& by = a_event.actionRef;
-				if (!target || !by || !by->IsPlayerRef() || !IsShareableRef(target->GetFormID())) {
+				if (!target || !by || !by->IsPlayerRef() || !IsShareableRef(Spawned::IdOf(target.get()))) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				const auto base = target->GetObjectReference();
 				std::scoped_lock l{ inboxLock };
-				activateInbox.push_back({ target->GetFormID(), base ? base->GetFormID() : 0 });
+				activateInbox.push_back({ Spawned::IdOf(target.get()), base ? base->GetFormID() : 0 });
 				return RE::BSEventNotifyControl::kContinue;
 			}
 		};
@@ -385,13 +426,62 @@ namespace WorldSync
 			return base && base->GetFormType() == RE::ENUM_FORM_ID::kCONT;
 		}
 
+		void CollectOwnTakes()
+		{
+			std::scoped_lock l{ inboxLock };
+			unnumberedTakes.insert(unnumberedTakes.end(), ownTakeInbox.begin(), ownTakeInbox.end());
+			ownTakeInbox.clear();
+		}
+
+		// The server numbered one of our own takes: it came before anything numbered after it.
+		void OwnTakeNumbered(const Protocol::ContainerChange& a_change)
+		{
+			CollectOwnTakes();
+			const auto it = std::ranges::find_if(unnumberedTakes, [&](const OwnTake& a_take) { return a_take.container == a_change.container && a_take.item == a_change.item; });
+			if (it != unnumberedTakes.end()) {
+				unnumberedTakes.erase(it);
+			}
+		}
+
+		// Another player's take was numbered before ours and the container here no longer holds
+		// that many: we both took the same items. Theirs stand; ours go.
+		void GiveBack(const Protocol::ContainerChange& a_change, RE::TESForm* a_item, std::uint32_t a_shortfall)
+		{
+			CollectOwnTakes();
+			std::uint32_t giveBack = 0;
+			for (auto& take : unnumberedTakes) {
+				if (take.container == a_change.container && take.item == a_change.item && giveBack < a_shortfall) {
+					const auto part = (std::min)(take.count, a_shortfall - giveBack);
+					take.count -= part;
+					giveBack += part;
+				}
+			}
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			if (giveBack == 0 || !player) {
+				return;
+			}
+			std::uint32_t have = 0;
+			player->GetItemCount(have, a_item, false);
+			giveBack = (std::min)(giveBack, have);
+			if (giveBack == 0) {
+				return;
+			}
+			RE::TESObjectREFR::RemoveItemData data{ a_item, static_cast<std::int32_t>(giveBack) };
+			player->RemoveItem(data);
+			++takeConflicts;
+			itemsGivenBack += giveBack;
+			const auto name = RE::TESFullName::GetFullName(*a_item);
+			Hud::Notify(std::format("Another player took {} first", name.empty() ? "that" : name));
+			REX::INFO("WorldSync: {} x{:08X} from {:08X} went to the player who took it first", giveBack, a_change.item, a_change.container);
+		}
+
 		// Applies another player's container change. Returns false to try again later.
 		bool TryApplyContainer(const Protocol::ContainerChange& a_change)
 		{
 			if (!InWorld() || Story::InOpening()) {  // in the opening: once they're out
 				return false;
 			}
-			const auto container = RE::TESForm::GetFormByID<RE::TESObjectREFR>(a_change.container);
+			const auto container = Spawned::Find<RE::TESObjectREFR>(a_change.container);
 			if (!container || container->IsDeleted()) {
 				return false;  // not loaded yet
 			}
@@ -405,9 +495,18 @@ namespace WorldSync
 				++personalSkipped;
 				return true;
 			}
+			if (a_change.count < 0) {
+				std::uint32_t have = 0;
+				container->GetItemCount(have, item, false);
+				const auto want = static_cast<std::uint32_t>(-static_cast<std::int64_t>(a_change.count));
+				if (have < want) {
+					REX::INFO("WorldSync: {:08X} holds {} of {:08X}, another player took {}", a_change.container, have, a_change.item, want);
+					GiveBack(a_change, item, want - have);
+				}
+			}
 			const auto command = a_change.count < 0 ?
-				std::format("{:08X}.removeitem {:08X} {}", a_change.container, a_change.item, -static_cast<std::int64_t>(a_change.count)) :
-				std::format("{:08X}.additem {:08X} {}", a_change.container, a_change.item, a_change.count);
+				std::format("{:08X}.removeitem {:08X} {}", container->GetFormID(), a_change.item, -static_cast<std::int64_t>(a_change.count)) :
+				std::format("{:08X}.additem {:08X} {}", container->GetFormID(), a_change.item, a_change.count);
 			RE::Console::ExecuteCommand(command.c_str());
 			return true;
 		}
@@ -419,6 +518,9 @@ namespace WorldSync
 				return;  // already have it
 			}
 			containerNext = a_index + 1;
+			if (a_alreadyInWorld && a_change.count < 0) {
+				OwnTakeNumbered(a_change);
+			}
 			if (a_alreadyInWorld || !Protocol::IsValid(a_change)) {
 				return;
 			}
@@ -666,7 +768,9 @@ namespace WorldSync
 		if (!IsShareableRef(a_refId) || dead.contains(a_refId)) {
 			return;
 		}
+		++healthHeard;
 		if (TrySetHealth(a_refId, a_health)) {
+			++healthSet;
 			pendingHealth.erase(a_refId);
 		} else {
 			pendingHealth[a_refId] = a_health;
@@ -725,6 +829,8 @@ namespace WorldSync
 			}
 			lootInbox.clear();
 		}
+		CollectOwnTakes();
+		std::erase_if(unnumberedTakes, [now = Clock::now()](const OwnTake& a_take) { return a_take.count == 0 || now - a_take.at > TAKE_FORGET_AFTER; });
 
 		for (const auto id : newFlinches) {
 			static const RE::BSFixedString flinch{ "hitFlinchStart" };
@@ -763,6 +869,7 @@ namespace WorldSync
 					if (maximum > 0.0f) {
 						const float fraction = values.GetActorValue(*info) / maximum;
 						outgoing.push_back(Protocol::Encode(Protocol::ActorHealth{ id, fraction }, Protocol::MessageType::kReportHealth));
+							++healthSent;
 					}
 				}
 			}
@@ -897,6 +1004,6 @@ namespace WorldSync
 	{
 		return std::format("dead={} pending={} reported={} applied={} containerNext={} pendingLoot={} pendingPickups={} watched={} pendingDoors={} personal={} ownSkipped={}",
 			dead.size(), pending.size(), reported, applied, containerNext, pendingContainer.size(), pendingPickups.size(), watched.size(), pendingRefStates.size(), personalSkipped,
-			ownSkipped);
+			ownSkipped) + std::format(" takeConflicts={} givenBack={} ourHits={} healthSent={} healthHeard={} healthSet={}", takeConflicts, itemsGivenBack, ourHits.load(), healthSent, healthHeard, healthSet);
 	}
 }

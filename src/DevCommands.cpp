@@ -235,15 +235,22 @@ namespace DevCommands
 			const float radius = ParseFloat(a_args).value_or(3000.0f);
 			std::string out;
 			int         count = 0;
-			cell->ForEachReferenceInRange(player->data.location, radius, [&](RE::TESObjectREFR* a_ref) {
-				const auto actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
-				if (actor && !actor->IsPlayerRef() && count < 30) {
+			// Every loaded actor around the player (whatever cell it stands in), not ones the game
+			// has switched off or deleted.
+			const auto lists = RE::ProcessLists::GetSingleton();
+			if (!lists) {
+				return "none";
+			}
+			for (const auto& handle : lists->highActorHandles) {
+				const auto ptr = handle.get();
+				const auto actor = ptr.get();
+				if (actor && !actor->IsPlayerRef() && !actor->IsDeleted() && !actor->IsDisabled() && actor->Get3D() && count < 40 &&
+					actor->data.location.GetDistance(player->data.location) <= radius) {
 					const auto base = actor->GetObjectReference();
 					out += std::format("{}{:08X} '{}' dead={}", count ? "; " : "", actor->GetFormID(), base ? RE::TESFullName::GetFullName(*base) : ""sv, actor->IsDead(false));
 					++count;
 				}
-				return RE::BSContainer::ForEachResult::kContinue;
-			});
+			}
 			return count ? out : "none";
 		}
 
@@ -459,6 +466,32 @@ namespace DevCommands
 			std::uint32_t n = 0;
 			ref->GetItemCount(n, item, false);
 			return std::format("{}", n);
+		}
+
+		// move <fromRefHex> <toRefHex> <itemHex> <count>: moves items between two inventories the
+		// way the container menu does (14 = the player), so the game raises its usual events.
+		std::string Move(std::string_view a_args)
+		{
+			const auto args = SplitArgs(a_args);
+			const auto from = args.size() < 4 ? nullptr : LookupRef(args[0]);
+			const auto to = args.size() < 4 ? nullptr : LookupRef(args[1]);
+			const auto itemId = args.size() < 4 ? std::nullopt : ParseHex(args[2]);
+			const auto count = args.size() < 4 ? std::nullopt : ParseHex(args[3]);
+			const auto item = itemId ? RE::TESForm::GetFormByID(*itemId) : nullptr;
+			if (!from || !to || !item || !item->As<RE::TESBoundObject>() || !count || *count == 0) {
+				return "error: usage: move <fromRefHex> <toRefHex> <itemHex> <countHex>";
+			}
+			std::uint32_t have = 0;
+			from->GetItemCount(have, item, false);
+			if (have < *count) {
+				return std::format("error: only {} there", have);
+			}
+			RE::TESObjectREFR::RemoveItemData data{ item, static_cast<std::int32_t>(*count) };
+			data.reason = RE::ITEM_REMOVE_REASON::kStoreContainer;
+			data.otherContainer = to;
+			from->RemoveItem(data);
+			from->GetItemCount(have, item, false);
+			return std::format("moved; {} left", have);
 		}
 
 		// spawn <baseHex> [distance]: places a copy of an NPC base in front of the player.
@@ -1286,6 +1319,7 @@ namespace DevCommands
 			Entry{ "actors", Actors },
 			Entry{ "containers", Containers },
 			Entry{ "count", Count },
+			Entry{ "move", Move },
 			Entry{ "items", Items },
 			Entry{ "doors", Doors },
 			Entry{ "draw", Draw },

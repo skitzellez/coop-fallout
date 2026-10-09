@@ -1,5 +1,7 @@
 #include "game/Attacks.h"
 
+#include "game/Spawned.h"
+
 #include "Protocol.h"
 
 namespace Attacks
@@ -67,7 +69,7 @@ namespace Attacks
 			}
 			if (accepted && a_event.c_str() && IsSharedTrigger(a_event.c_str())) {
 				const auto actor = reinterpret_cast<RE::Actor*>(reinterpret_cast<std::uintptr_t>(a_this) - GRAPH_HOLDER_OFFSET);
-				if (const auto id = actor->GetFormID(); Protocol::IsShareableRef(id)) {
+				if (const auto id = Spawned::IdOf(actor); Protocol::IsShareableRef(id)) {
 					Record(id, a_event.c_str());
 				}
 			}

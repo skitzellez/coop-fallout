@@ -8,6 +8,7 @@
 #include "game/MapShare.h"
 #include "game/QuestSync.h"
 #include "game/RemotePlayers.h"
+#include "game/Spawned.h"
 #include "game/Story.h"
 #include "game/WorldSync.h"
 
@@ -488,7 +489,7 @@ namespace Party
 		if (!a_death.killed) {
 			return;
 		}
-		const auto ref = RE::TESForm::GetFormByID<RE::TESObjectREFR>(a_death.refId);
+		const auto ref = Spawned::Find<RE::TESObjectREFR>(a_death.refId);
 		const auto base = ref ? ref->GetObjectReference() : nullptr;
 		const auto victim = base ? std::string{ RE::TESFullName::GetFullName(*base) } : std::string{};
 		const auto killer = RemotePlayers::NameOf(a_death.playerId);

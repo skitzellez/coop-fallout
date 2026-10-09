@@ -187,6 +187,8 @@ void Server::Run()
 	std::vector<Protocol::QuestStage>                     questStages;  // in order, no repeats
 	std::optional<Protocol::WorldTime>                    worldTime;    // from the first player
 	std::map<std::uint32_t, std::uint8_t>                 markers;      // discovered map markers (flags)
+	std::map<std::uint32_t, Protocol::ActorSpawn>         spawned;      // actors created while playing, by network ID
+	constexpr std::size_t                                 MAX_SPAWNED = 512;
 
 	const auto resetWorld = [&] {
 		deadActors.clear();
@@ -197,6 +199,7 @@ void Server::Run()
 		questStages.clear();
 		worldTime.reset();
 		markers.clear();
+		spawned.clear();
 		sessionId = NewSessionId();
 	};
 
@@ -273,6 +276,10 @@ void Server::Run()
 	// already in the receiver's world.
 	const auto sendWorldState = [&](ConnectionKey a_to, std::uint32_t a_containerFrom) {
 		sendMarkers(a_to);
+		// Before the dead: some of them may be these.
+		for (const auto& [id, spawn] : spawned) {
+			send(a_to, Protocol::Encode(spawn, Protocol::MessageType::kActorSpawned), true);
+		}
 		const std::vector<std::uint32_t> dead(deadActors.begin(), deadActors.end());
 		const std::vector<std::uint32_t> picked(pickedUp.begin(), pickedUp.end());
 		std::vector<Protocol::RefState>  states;
@@ -328,6 +335,23 @@ void Server::Run()
 		sendOwners(released, 0);
 	};
 
+	// Forgets announced actors and tells everyone but a_except.
+	const auto despawn = [&](const std::vector<std::uint32_t>& a_ids, ConnectionKey a_except) {
+		std::vector<Protocol::ActorOwner> released;
+		for (const auto id : a_ids) {
+			spawned.erase(id);
+			deadActors.erase(id);
+			if (actorOwners.erase(id)) {
+				released.push_back({ id, 0 });
+			}
+		}
+		sendOwners(released, 0);
+		for (std::size_t i = 0; i < a_ids.size(); i += Protocol::MAX_ACTORS_PER_PACKET) {
+			const auto end = (std::min)(a_ids.size(), i + Protocol::MAX_ACTORS_PER_PACKET);
+			broadcast(Protocol::EncodeDespawn(std::vector<std::uint32_t>(a_ids.begin() + i, a_ids.begin() + end), Protocol::MessageType::kActorDespawned), true, a_except);
+		}
+	};
+
 	// The player is gone: the others are told, and the NPCs they ran are free for someone else.
 	const auto leave = [&](const Player& a_player) {
 		if (a_player.welcomed) {
@@ -335,6 +359,16 @@ void Server::Run()
 			log(std::format("server: '{}' left", a_player.name));
 		}
 		releaseAll(a_player.id);
+		// The actors their game created went with it.
+		std::vector<std::uint32_t> theirs;
+		for (const auto& [id, spawn] : spawned) {
+			if (Protocol::SpawnedIdCreator(id) == a_player.id) {
+				theirs.push_back(id);
+			}
+		}
+		if (!theirs.empty()) {
+			despawn(theirs, a_player.key);
+		}
 	};
 
 	const auto handleHello = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
@@ -589,6 +623,32 @@ void Server::Run()
 		sendOwners(released, 0);
 	};
 
+	// An actor the player's game created while playing. Only its creator may announce or withdraw it.
+	const auto handleSpawn = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
+		if (!allowEvent(a_player)) {
+			return;
+		}
+		const auto spawn = Protocol::DecodeActorSpawn(a_data);
+		if (!spawn || Protocol::SpawnedIdCreator(spawn->netId) != a_player.id || spawned.size() >= MAX_SPAWNED || !spawned.try_emplace(spawn->netId, *spawn).second) {
+			return;
+		}
+		broadcast(Protocol::Encode(*spawn, Protocol::MessageType::kActorSpawned), true, a_player.key);
+	};
+
+	const auto handleDespawn = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
+		if (!allowEvent(a_player)) {
+			return;
+		}
+		auto ids = Protocol::DecodeDespawn(a_data);
+		if (!ids) {
+			return;
+		}
+		std::erase_if(*ids, [&](std::uint32_t a_id) { return Protocol::SpawnedIdCreator(a_id) != a_player.id || !spawned.contains(a_id); });
+		if (!ids->empty()) {
+			despawn(*ids, a_player.key);
+		}
+	};
+
 	const auto handleActorStates = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
 		if (!a_player.welcomed) {
 			return;
@@ -607,6 +667,16 @@ void Server::Run()
 			const auto it = actorOwners.find(a_state.refId);
 			return it == actorOwners.end() || it->second.playerId != a_player.id;
 		});
+		for (const auto& state : *states) {
+			if (const auto it = Protocol::IsSpawnedId(state.refId) ? spawned.find(state.refId) : spawned.end(); it != spawned.end() && state.IsFinite()) {
+				it->second.cell = state.cell;
+				it->second.worldspace = state.worldspace;
+				it->second.x = state.x;
+				it->second.y = state.y;
+				it->second.z = state.z;
+				it->second.heading = state.heading;
+			}
+		}
 		if (!states->empty()) {
 			broadcast(Protocol::Encode(*states, Protocol::MessageType::kActorStatesRelay), false, a_player.key);
 		}
@@ -922,6 +992,12 @@ void Server::Run()
 			break;
 		case MessageType::kReportAttack:
 			handleAttack(a_player, a_data);
+			break;
+		case MessageType::kReportSpawn:
+			handleSpawn(a_player, a_data);
+			break;
+		case MessageType::kReportDespawn:
+			handleDespawn(a_player, a_data);
 			break;
 		case MessageType::kReportStatus:
 			handleStatus(a_player, a_data);

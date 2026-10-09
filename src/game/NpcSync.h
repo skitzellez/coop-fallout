@@ -21,6 +21,9 @@ namespace NpcSync
 	// Whether our game runs this NPC.
 	[[nodiscard]] bool RunsLocally(std::uint32_t a_refId);
 
+	// The player whose game runs this NPC (0 = nobody).
+	[[nodiscard]] std::uint32_t Owner(std::uint32_t a_refId);
+
 	// The NPC the player is talking to (0 = none).
 	[[nodiscard]] std::uint32_t TalkingTo();
 

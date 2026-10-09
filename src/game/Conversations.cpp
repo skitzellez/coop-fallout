@@ -1,5 +1,7 @@
 #include "game/Conversations.h"
 
+#include "game/Spawned.h"
+
 #include "game/Hud.h"
 #include "game/NpcSync.h"
 #include "game/RemotePlayers.h"
@@ -73,7 +75,7 @@ namespace Conversations
 			if (a_isPlayer) {
 				return 0u;
 			}
-			const auto id = a_actor->GetFormID();
+			const auto id = Spawned::IdOf(a_actor);
 			if (Protocol::IsShareableRef(id) && (NpcSync::RunsLocally(id) || NpcSync::TalkingTo() == id)) {
 				return id;
 			}
@@ -126,7 +128,7 @@ namespace Conversations
 				}
 				return { nullptr, {} };
 			}
-			const auto actor = RE::TESForm::GetFormByID<RE::Actor>(a_line.speaker);
+			const auto actor = Spawned::Find<RE::Actor>(a_line.speaker);
 			if (!actor || !actor->Get3D() || actor->IsDead(false)) {
 				return { nullptr, {} };
 			}

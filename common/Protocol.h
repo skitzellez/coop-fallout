@@ -16,7 +16,7 @@
 namespace Protocol
 {
 	inline constexpr std::uint32_t MAGIC = 0x504D3446;  // "F4MP"
-	inline constexpr std::uint16_t VERSION = 21;
+	inline constexpr std::uint16_t VERSION = 22;
 	inline constexpr std::uint16_t DEFAULT_PORT = 7779;
 	inline constexpr std::size_t   MAX_NAME_LENGTH = 32;
 	inline constexpr std::size_t   MAX_REASON_LENGTH = 200;
@@ -31,6 +31,28 @@ namespace Protocol
 	[[nodiscard]] constexpr bool IsShareableRef(std::uint32_t a_id)
 	{
 		return a_id != 0 && a_id != PLAYER_REF_ID && (a_id >> 24) != 0xFF;
+	}
+
+	// Actors a game creates while playing are shared under network IDs instead: this prefix (a
+	// load order slot no game with fewer than 254 plugins uses), the player who created it, and
+	// that player's running number.
+	inline constexpr std::uint32_t SPAWNED_PREFIX = 0xFD;
+	inline constexpr std::uint32_t MAX_SPAWNED_CREATOR = 0xF;
+	inline constexpr std::uint32_t MAX_SPAWNED_COUNTER = 0xFFFFF;
+
+	[[nodiscard]] constexpr bool IsSpawnedId(std::uint32_t a_id)
+	{
+		return (a_id >> 24) == SPAWNED_PREFIX;
+	}
+
+	[[nodiscard]] constexpr std::uint32_t SpawnedIdCreator(std::uint32_t a_id)
+	{
+		return (a_id >> 20) & MAX_SPAWNED_CREATOR;
+	}
+
+	[[nodiscard]] constexpr std::uint32_t MakeSpawnedId(std::uint32_t a_creator, std::uint32_t a_counter)
+	{
+		return (SPAWNED_PREFIX << 24) | ((a_creator & MAX_SPAWNED_CREATOR) << 20) | (a_counter & MAX_SPAWNED_COUNTER);
 	}
 
 	// Largest item count a single container change may move.
@@ -70,6 +92,8 @@ namespace Protocol
 		kReportMarkers = 24,      // map markers the sender discovered
 		kReportLine = 25,         // the sender (or an NPC it runs) said something
 		kReportAttack = 26,       // the sender (or an NPC it runs) started a melee or creature attack
+		kReportSpawn = 27,        // the sender's game created an actor (random encounter, scripted spawn)
+		kReportDespawn = 28,      // actors the sender announced are gone from its game
 
 		// server -> client
 		kWelcome = 101,
@@ -100,6 +124,8 @@ namespace Protocol
 		kMarkersFound = 126,      // map markers another player discovered (playerId 0: catching up)
 		kLineSpoken = 127,        // another player (or an NPC they run) said something
 		kAttackStarted = 128,     // another player (or an NPC they run) started a melee or creature attack
+		kActorSpawned = 129,      // another player's game created an actor: make a copy
+		kActorDespawned = 130,    // actors another player announced are gone
 	};
 
 	enum StateFlags : std::uint8_t
@@ -281,6 +307,28 @@ namespace Protocol
 		{
 			return std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && std::isfinite(heading) && std::isfinite(speed);
 		}
+	};
+
+	// What an announced actor carries, so its copies wear and drop the same things.
+	inline constexpr std::size_t MAX_SPAWN_ITEMS = 40;
+
+	struct SpawnItem
+	{
+		std::uint32_t item = 0;
+		std::uint16_t count = 0;
+		bool          equipped = false;
+	};
+
+	// An actor created while playing. base: the NPC (from a plugin file) it was made from.
+	struct ActorSpawn
+	{
+		std::vector<SpawnItem> items;
+		std::uint32_t netId = 0;
+		std::uint32_t base = 0;
+		std::uint32_t cell = 0;  // as in ActorState
+		std::uint32_t worldspace = 0;
+		float         x = 0, y = 0, z = 0;
+		float         heading = 0;
 	};
 
 	// kPlayerHit: playerId is the victim; byPlayer = the sender hit them (friendly fire), not an
@@ -1004,6 +1052,69 @@ namespace Protocol
 	}
 
 	inline auto DecodeRelease(std::span<const std::uint8_t> a_data)
+	{
+		return DecodeList<std::uint32_t>(a_data, [](Reader& r) { return r.U32(); });
+	}
+
+	inline std::vector<std::uint8_t> Encode(const ActorSpawn& a_msg, MessageType a_type)
+	{
+		Writer w{ a_type };
+		w.U32(a_msg.netId);
+		w.U32(a_msg.base);
+		w.U32(a_msg.cell);
+		w.U32(a_msg.worldspace);
+		w.F32(a_msg.x);
+		w.F32(a_msg.y);
+		w.F32(a_msg.z);
+		w.F32(a_msg.heading);
+		const auto count = (std::min)(a_msg.items.size(), MAX_SPAWN_ITEMS);
+		w.U8(static_cast<std::uint8_t>(count));
+		for (std::size_t i = 0; i < count; ++i) {
+			w.U32(a_msg.items[i].item);
+			w.U16(a_msg.items[i].count);
+			w.U8(a_msg.items[i].equipped ? 1 : 0);
+		}
+		return w.Data();
+	}
+
+	inline std::optional<ActorSpawn> DecodeActorSpawn(std::span<const std::uint8_t> a_data)
+	{
+		Reader r{ a_data };
+		r.U8();
+		ActorSpawn msg;
+		msg.netId = r.U32();
+		msg.base = r.U32();
+		msg.cell = r.U32();
+		msg.worldspace = r.U32();
+		msg.x = r.F32();
+		msg.y = r.F32();
+		msg.z = r.F32();
+		msg.heading = r.F32();
+		const auto count = r.U8();
+		if (count > MAX_SPAWN_ITEMS) {
+			return std::nullopt;
+		}
+		for (std::uint8_t i = 0; i < count && r.Ok(); ++i) {
+			SpawnItem item;
+			item.item = r.U32();
+			item.count = r.U16();
+			item.equipped = r.U8() != 0;
+			msg.items.push_back(item);
+		}
+		if (!r.Ok() || !r.AtEnd() || !IsSpawnedId(msg.netId) || msg.base == 0 || (msg.base >> 24) == 0xFF || !std::isfinite(msg.x) || !std::isfinite(msg.y) ||
+			!std::isfinite(msg.z) || !std::isfinite(msg.heading)) {
+			return std::nullopt;
+		}
+		return msg;
+	}
+
+	// kReportDespawn / kActorDespawned
+	inline std::vector<std::uint8_t> EncodeDespawn(const std::vector<std::uint32_t>& a_msg, MessageType a_type)
+	{
+		return EncodeList(a_type, a_msg, [](Writer& w, std::uint32_t a) { w.U32(a); });
+	}
+
+	inline auto DecodeDespawn(std::span<const std::uint8_t> a_data)
 	{
 		return DecodeList<std::uint32_t>(a_data, [](Reader& r) { return r.U32(); });
 	}

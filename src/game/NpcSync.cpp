@@ -4,6 +4,7 @@
 
 #include "game/Puppets.h"
 #include "game/RemotePlayers.h"
+#include "game/Spawned.h"
 #include "game/Story.h"
 #include "game/WeaponFire.h"
 
@@ -118,14 +119,14 @@ namespace NpcSync
 
 		RE::Actor* LoadedActor(std::uint32_t a_id)
 		{
-			const auto actor = RE::TESForm::GetFormByID<RE::Actor>(a_id);
+			const auto actor = Spawned::Find<RE::Actor>(a_id);
 			return actor && !actor->IsDeleted() && !actor->IsDisabled() && actor->Get3D() ? actor : nullptr;
 		}
 
 		// NPCs we can share: loaded, alive, from a plugin file, and not a player or a stand-in.
 		bool IsCandidate(RE::Actor* a_actor)
 		{
-			return a_actor && !a_actor->IsPlayerRef() && Protocol::IsShareableRef(a_actor->GetFormID()) && !Puppets::IsPuppet(a_actor) &&
+			return a_actor && !a_actor->IsPlayerRef() && Protocol::IsShareableRef(Spawned::IdOf(a_actor)) && !Puppets::IsPuppet(a_actor) &&
 			       !a_actor->IsDead(false) && !a_actor->IsDisabled() && a_actor->Get3D();
 		}
 
@@ -153,7 +154,7 @@ namespace NpcSync
 			if (!a_mirror.registered) {
 				return;
 			}
-			if (RE::TESForm::GetFormByID<RE::Actor>(a_id) == a_mirror.registered) {
+			if (Spawned::Find<RE::Actor>(a_id) == a_mirror.registered) {
 				Puppets::ReleaseNpc(a_mirror.registered);
 			} else {
 				Puppets::Unregister(a_mirror.registered);  // the actor is gone; just forget it
@@ -223,12 +224,19 @@ namespace NpcSync
 				for (const auto& handle : lists->highActorHandles) {
 					const auto ptr = handle.get();
 					const auto actor = ptr.get();
+					// Created while playing: the others need a copy before it can be shared.
+					if (actor && (actor->GetFormID() >> 24) == 0xFF) {
+						if (RemotePlayers::RemoveIfLeftBehind(actor)) {
+							continue;
+						}
+						Spawned::Announce(actor);
+					}
 					if (!IsCandidate(actor)) {
 						continue;
 					}
 					WeaponFire::InstallForNpcs(actor);  // no-op once hooked
 				Attacks::InstallForNpcs(actor);
-					const auto id = actor->GetFormID();
+					const auto id = Spawned::IdOf(actor);
 					loaded.insert(id);
 
 					const auto owner = OwnerOf(id);
@@ -537,6 +545,7 @@ namespace NpcSync
 		}
 		const auto now = Clock::now();
 		for (const auto& state : a_states) {
+			Spawned::NoteState(state);
 			const auto owner = OwnerOf(state.refId);
 			if (owner == 0 || owner == localId || !LoadedActor(state.refId)) {
 				continue;
@@ -552,6 +561,11 @@ namespace NpcSync
 	bool RunsLocally(std::uint32_t a_refId)
 	{
 		return owned.contains(a_refId);
+	}
+
+	std::uint32_t Owner(std::uint32_t a_refId)
+	{
+		return OwnerOf(a_refId);
 	}
 
 	std::uint32_t TalkingTo()

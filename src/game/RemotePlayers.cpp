@@ -57,6 +57,7 @@ namespace RemotePlayers
 
 		std::map<std::uint32_t, RemotePlayer> players;
 		std::uint32_t                         equipmentFixesTotal = 0;
+		std::uint32_t                         leftBehindRemoved = 0;
 		// Frames drawn while a friend was moving, and how many of those ran out of states to blend
 		// (the next one was late) and held them still: the interpolation delay is too short if
 		// this is more than a few percent.
@@ -75,8 +76,6 @@ namespace RemotePlayers
 			}
 			return out;
 		}
-
-		constexpr std::uint32_t PLAYER_FACTION = 0x0001C21C;
 
 		float LerpAngle(float a_from, float a_to, float a_t)
 		{
@@ -185,14 +184,42 @@ namespace RemotePlayers
 			return a_actor->IsDead(false) || a_actor->IsDisabled();
 		}
 
+		constexpr std::uint32_t PLAYER_FACTION = 0x0001C21C;
+
+		// Whether an actor was made from an NPC we use for stand-ins.
+		bool IsStandInBase(RE::Actor* a_actor)
+		{
+			constexpr std::uint32_t FEMALE_SETTLER = 0x0020A578;
+			constexpr std::uint32_t MALE_SETTLER = 0x0020A57B;
+			const auto base = a_actor->GetObjectReference();
+			const auto id = base ? base->GetFormID() : 0;
+			if (id == 0) {
+				return false;
+			}
+			if (id == FEMALE_SETTLER || id == MALE_SETTLER || id == Config::Get().puppetBaseForm || id == Config::Get().myAppearance) {
+				return true;
+			}
+			return std::ranges::any_of(players, [&](const auto& a_entry) { return a_entry.second.appearance == id; });
+		}
+
 		void DeleteActor(RemotePlayer& a_player)
 		{
+			const auto registeredId = a_player.registeredId;
 			if (a_player.registered) {
 				Puppets::Unregister(a_player.registered);
 				a_player.registered = nullptr;
 				a_player.registeredId = 0;
 			}
-			if (const auto actor = GetActor(a_player)) {
+			auto actor = GetActor(a_player);
+			// Its cell may have unloaded (we teleported away), so its handle no longer resolves;
+			// the actor itself is still there and would stay behind as an ordinary settler.
+			if (!actor && registeredId) {
+				actor = RE::TESForm::GetFormByID<RE::Actor>(registeredId);
+				if (actor && (actor->IsDeleted() || !IsStandInBase(actor))) {
+					actor = nullptr;
+				}
+			}
+			if (actor) {
 				actor->Disable();
 				actor->SetDelete(true);
 			}
@@ -353,6 +380,26 @@ namespace RemotePlayers
 			}
 		}
 		return 0;
+	}
+
+	bool RemoveIfLeftBehind(RE::Actor* a_actor)
+	{
+		static const auto faction = RE::TESForm::GetFormByID<RE::TESFaction>(PLAYER_FACTION);
+		if (!a_actor || (a_actor->GetFormID() >> 24) != 0xFF || a_actor->IsDeleted() || Puppets::IsPuppet(a_actor) || !IsStandInBase(a_actor) || !faction ||
+			!a_actor->IsInFaction(faction)) {
+			return false;
+		}
+		// Not one we are about to register either.
+		for (const auto& [id, player] : players) {
+			if (GetActor(player) == a_actor) {
+				return false;
+			}
+		}
+		REX::INFO("RemotePlayers: removing {:08X}, a stand-in left behind earlier", a_actor->GetFormID());
+		a_actor->Disable();
+		a_actor->SetDelete(true);
+		++leftBehindRemoved;
+		return true;
 	}
 
 	void DespawnAll()
