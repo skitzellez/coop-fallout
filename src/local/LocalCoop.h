@@ -1,0 +1,21 @@
+#pragma once
+
+// Several players on one PC: every player runs their own copy of the game (the launcher sets
+// F4MP_PLAYER=1, 2, ...) and the copies talk to each other over the normal session, on 127.0.0.1.
+// This part keeps the copies apart: separate settings/log/dev-channel files, and input that only
+// reaches the copy it belongs to (keyboard and mouse for one player, a controller for the other).
+namespace LocalCoop
+{
+	// Which local player this copy of the game is (1, 2, ...). 0 = an ordinary single game.
+	int Player();
+
+	// "" for an ordinary game, "_p2" for player 2: appended to per-copy file names.
+	std::string Suffix();
+
+	// Installs the controller routing. Call once, after the settings are loaded.
+	void Install();
+
+	// Dev channel: "pad <lx> <ly> <rx> <ry> <lt> <rt> <buttons hex> [ms]" holds a made-up controller
+	// state for a while (sticks -1..1, triggers 0..1), "pad off" stops it, "pad" reports the state.
+	std::string PadCommand(std::string_view a_args);
+}

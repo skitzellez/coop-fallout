@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // Settings read from Data/F4SE/Plugins/F4Multiplayer.ini (simple "key = value" lines,
 // '#' or ';' start a comment). Missing keys keep their defaults.
@@ -70,6 +70,16 @@ namespace Config
 
 		// Locations a friend discovers show up on your map, ready for fast travel.
 		bool shareMap = true;
+
+		// Several players on one PC (see local/LocalCoop.h). Which devices this copy of the game
+		// listens to: "both" (default), "keyboard" (keyboard and mouse only) or "gamepad".
+		std::string input = "both";
+
+		// Let PlayStation controllers (DualSense, DualShock 4) work as the game's controller.
+		bool playStationPads = false;
+
+		// Keep playing while another window is in front (the second player's copy of the game).
+		bool fakeFocus = false;
 
 		// Developer control channel (see DevChannel.h). Off unless explicitly enabled.
 		bool          devChannel = false;

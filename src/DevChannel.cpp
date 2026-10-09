@@ -1,7 +1,8 @@
-﻿#include "DevChannel.h"
+#include "DevChannel.h"
 
 #include "Config.h"
 #include "DevCommands.h"
+#include "local/LocalCoop.h"
 
 #include <WinSock2.h>
 #include <WS2tcpip.h>
@@ -28,7 +29,7 @@ namespace DevChannel
 			}
 			std::filesystem::path path{ docs };
 			CoTaskMemFree(docs);
-			return path / "My Games" / "Fallout4" / "F4SE" / "F4Multiplayer_dev.token";
+			return path / "My Games" / "Fallout4" / "F4SE" / std::format("F4Multiplayer{}_dev.token", LocalCoop::Suffix());
 		}
 
 		bool CreateToken()

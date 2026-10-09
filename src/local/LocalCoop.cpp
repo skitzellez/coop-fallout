@@ -1,0 +1,405 @@
+#include "local/LocalCoop.h"
+
+#include "Config.h"
+
+#include <Windows.h>
+#include <SetupAPI.h>
+#include <Xinput.h>
+#include <hidsdi.h>
+
+// wingdi.h defines ERROR, which collides with REX::ERROR.
+#undef ERROR
+
+namespace LocalCoop
+{
+	namespace
+	{
+		using Clock = std::chrono::steady_clock;
+
+		using GetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+		using SetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
+
+		int  player = -1;
+		bool allowPad = true;
+
+		// The game talks to XINPUT1_3.dll. Real Xbox controllers are read through the system's
+		// xinput1_4.dll instead, which the detour below leaves alone.
+		GetStateFn realGetState = nullptr;
+		SetStateFn realSetState = nullptr;
+
+		std::mutex        padLock;
+		XINPUT_GAMEPAD    virtualPad{};
+		Clock::time_point virtualUntil{};
+		XINPUT_GAMEPAD    hidPad{};
+		Clock::time_point hidSeen{};
+		std::string       hidName;
+		std::atomic<DWORD> packet{ 0 };
+		std::atomic<std::uint64_t> polls{ 0 };
+
+		// --- PlayStation controllers (DualSense, DualShock 4): Windows shows them as plain HID
+		// gamepads, which XInput (and so the game) cannot see. A background thread reads them and
+		// the detour hands the game an Xbox-style state.
+
+		constexpr USHORT SONY = 0x054C;
+
+		bool IsDualSense(USHORT a_pid) { return a_pid == 0x0CE6 || a_pid == 0x0DF2; }
+		bool IsDualShock4(USHORT a_pid) { return a_pid == 0x05C4 || a_pid == 0x09CC || a_pid == 0x0BA0; }
+
+		SHORT Stick(std::uint8_t a_raw, bool a_invert)
+		{
+			int v = (static_cast<int>(a_raw) - 128) * 258;
+			if (a_invert) {
+				v = -v;
+			}
+			return static_cast<SHORT>(std::clamp(v, -32768, 32767));
+		}
+
+		// Byte positions of the sticks, triggers and the two button bytes in an input report.
+		struct Layout
+		{
+			int lx, l2, r2, buttons;
+		};
+
+		std::optional<Layout> FindLayout(USHORT a_pid, const std::uint8_t* a_report, DWORD a_size)
+		{
+			if (IsDualSense(a_pid)) {
+				if (a_report[0] == 0x31 && a_size >= 12) {
+					return Layout{ 2, 6, 7, 9 };  // Bluetooth, full report
+				}
+				if (a_report[0] == 0x01 && a_size >= 64) {
+					return Layout{ 1, 5, 6, 8 };  // USB
+				}
+				if (a_report[0] == 0x01 && a_size >= 10) {
+					return Layout{ 1, 8, 9, 5 };  // Bluetooth, simple report
+				}
+			} else if (IsDualShock4(a_pid)) {
+				if (a_report[0] == 0x11 && a_size >= 12) {
+					return Layout{ 3, 10, 11, 7 };  // Bluetooth
+				}
+				if (a_report[0] == 0x01 && a_size >= 10) {
+					return Layout{ 1, 8, 9, 5 };  // USB
+				}
+			}
+			return std::nullopt;
+		}
+
+		XINPUT_GAMEPAD Translate(const Layout& a_layout, const std::uint8_t* a_report)
+		{
+			XINPUT_GAMEPAD pad{};
+			pad.sThumbLX = Stick(a_report[a_layout.lx], false);
+			pad.sThumbLY = Stick(a_report[a_layout.lx + 1], true);
+			pad.sThumbRX = Stick(a_report[a_layout.lx + 2], false);
+			pad.sThumbRY = Stick(a_report[a_layout.lx + 3], true);
+			pad.bLeftTrigger = a_report[a_layout.l2];
+			pad.bRightTrigger = a_report[a_layout.r2];
+
+			const auto face = a_report[a_layout.buttons];
+			const auto other = a_report[a_layout.buttons + 1];
+			static constexpr WORD HAT[8] = {
+				XINPUT_GAMEPAD_DPAD_UP,
+				XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_RIGHT,
+				XINPUT_GAMEPAD_DPAD_RIGHT,
+				XINPUT_GAMEPAD_DPAD_RIGHT | XINPUT_GAMEPAD_DPAD_DOWN,
+				XINPUT_GAMEPAD_DPAD_DOWN,
+				XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT,
+				XINPUT_GAMEPAD_DPAD_LEFT,
+				XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_UP,
+			};
+			WORD buttons = (face & 0x0F) < 8 ? HAT[face & 0x0F] : 0;
+			buttons |= (face & 0x10) ? XINPUT_GAMEPAD_X : 0;                // square
+			buttons |= (face & 0x20) ? XINPUT_GAMEPAD_A : 0;                // cross
+			buttons |= (face & 0x40) ? XINPUT_GAMEPAD_B : 0;                // circle
+			buttons |= (face & 0x80) ? XINPUT_GAMEPAD_Y : 0;                // triangle
+			buttons |= (other & 0x01) ? XINPUT_GAMEPAD_LEFT_SHOULDER : 0;   // L1
+			buttons |= (other & 0x02) ? XINPUT_GAMEPAD_RIGHT_SHOULDER : 0;  // R1
+			buttons |= (other & 0x10) ? XINPUT_GAMEPAD_BACK : 0;            // create / share
+			buttons |= (other & 0x20) ? XINPUT_GAMEPAD_START : 0;           // options
+			buttons |= (other & 0x40) ? XINPUT_GAMEPAD_LEFT_THUMB : 0;      // L3
+			buttons |= (other & 0x80) ? XINPUT_GAMEPAD_RIGHT_THUMB : 0;     // R3
+			pad.wButtons = buttons;
+			return pad;
+		}
+
+		struct HidPad
+		{
+			HANDLE handle = INVALID_HANDLE_VALUE;
+			USHORT pid = 0;
+			USHORT reportSize = 0;
+		};
+
+		HidPad OpenSonyPad()
+		{
+			GUID hidGuid;
+			HidD_GetHidGuid(&hidGuid);
+			const HDEVINFO devices = SetupDiGetClassDevsW(&hidGuid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+			if (devices == INVALID_HANDLE_VALUE) {
+				return {};
+			}
+
+			HidPad                   found;
+			SP_DEVICE_INTERFACE_DATA iface{};
+			iface.cbSize = sizeof(iface);
+			for (DWORD i = 0; found.handle == INVALID_HANDLE_VALUE && SetupDiEnumDeviceInterfaces(devices, nullptr, &hidGuid, i, &iface); ++i) {
+				DWORD needed = 0;
+				SetupDiGetDeviceInterfaceDetailW(devices, &iface, nullptr, 0, &needed, nullptr);
+				std::vector<std::uint8_t> buffer(needed);
+				const auto detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
+				detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+				if (!SetupDiGetDeviceInterfaceDetailW(devices, &iface, detail, needed, nullptr, nullptr)) {
+					continue;
+				}
+
+				const HANDLE handle = CreateFileW(detail->DevicePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+					nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+				if (handle == INVALID_HANDLE_VALUE) {
+					continue;
+				}
+
+				HIDD_ATTRIBUTES attributes{};
+				attributes.Size = sizeof(attributes);
+				PHIDP_PREPARSED_DATA parsed = nullptr;
+				HIDP_CAPS            caps{};
+				const bool           wanted = HidD_GetAttributes(handle, &attributes) && attributes.VendorID == SONY &&
+				                              (IsDualSense(attributes.ProductID) || IsDualShock4(attributes.ProductID)) &&
+				                              HidD_GetPreparsedData(handle, &parsed) && HidP_GetCaps(parsed, &caps) == HIDP_STATUS_SUCCESS &&
+				                              caps.UsagePage == 1 && caps.Usage == 5;
+				if (parsed) {
+					HidD_FreePreparsedData(parsed);
+				}
+				if (wanted) {
+					found = { handle, attributes.ProductID, caps.InputReportByteLength };
+				} else {
+					CloseHandle(handle);
+				}
+			}
+			SetupDiDestroyDeviceInfoList(devices);
+			return found;
+		}
+
+		void ReadSonyPads()
+		{
+			for (;;) {
+				auto pad = OpenSonyPad();
+				if (pad.handle == INVALID_HANDLE_VALUE) {
+					std::this_thread::sleep_for(2s);
+					continue;
+				}
+				REX::INFO("LocalCoop: reading {} controller ({} byte reports)", IsDualSense(pad.pid) ? "DualSense" : "DualShock 4", pad.reportSize);
+				{
+					std::scoped_lock lock{ padLock };
+					hidName = IsDualSense(pad.pid) ? "DualSense" : "DualShock 4";
+				}
+
+				std::vector<std::uint8_t> report(std::max<USHORT>(pad.reportSize, 64));
+				OVERLAPPED                overlapped{};
+				overlapped.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+				for (;;) {
+					ResetEvent(overlapped.hEvent);
+					DWORD read = 0;
+					if (!ReadFile(pad.handle, report.data(), static_cast<DWORD>(report.size()), &read, &overlapped)) {
+						if (GetLastError() != ERROR_IO_PENDING) {
+							break;
+						}
+						if (WaitForSingleObject(overlapped.hEvent, 3000) != WAIT_OBJECT_0) {
+							CancelIo(pad.handle);
+							// A controller that is switched on but idle still reports; silence means it's gone.
+							if (!GetOverlappedResult(pad.handle, &overlapped, &read, TRUE)) {
+								break;
+							}
+						} else if (!GetOverlappedResult(pad.handle, &overlapped, &read, FALSE)) {
+							break;
+						}
+					}
+					if (const auto layout = FindLayout(pad.pid, report.data(), read)) {
+						const auto       state = Translate(*layout, report.data());
+						std::scoped_lock lock{ padLock };
+						if (std::memcmp(&state, &hidPad, sizeof(state)) != 0) {
+							hidPad = state;
+							++packet;
+						}
+						hidSeen = Clock::now();
+					}
+				}
+				CloseHandle(overlapped.hEvent);
+				CloseHandle(pad.handle);
+				REX::INFO("LocalCoop: controller disconnected");
+				{
+					std::scoped_lock lock{ padLock };
+					hidPad = {};
+					hidSeen = {};
+				}
+				std::this_thread::sleep_for(1s);
+			}
+		}
+
+		// --- what the game sees when it asks XInput for controller 0..3
+
+		DWORD WINAPI GetState(DWORD a_index, XINPUT_STATE* a_state)
+		{
+			++polls;
+			if (!a_state || a_index > 3) {
+				return ERROR_BAD_ARGUMENTS;
+			}
+			if (!allowPad) {
+				return ERROR_DEVICE_NOT_CONNECTED;  // this copy belongs to the keyboard and mouse player
+			}
+
+			const auto now = Clock::now();
+			{
+				std::scoped_lock lock{ padLock };
+				if (now < virtualUntil) {
+					if (a_index != 0) {
+						return ERROR_DEVICE_NOT_CONNECTED;
+					}
+					a_state->dwPacketNumber = packet;
+					a_state->Gamepad = virtualPad;
+					return ERROR_SUCCESS;
+				}
+			}
+
+			if (realGetState && realGetState(a_index, a_state) == ERROR_SUCCESS) {
+				return ERROR_SUCCESS;
+			}
+
+			std::scoped_lock lock{ padLock };
+			if (a_index == 0 && hidSeen != Clock::time_point{} && now - hidSeen < 5s) {
+				a_state->dwPacketNumber = packet;
+				a_state->Gamepad = hidPad;
+				return ERROR_SUCCESS;
+			}
+			return ERROR_DEVICE_NOT_CONNECTED;
+		}
+
+		DWORD WINAPI SetState(DWORD a_index, XINPUT_VIBRATION* a_vibration)
+		{
+			if (!allowPad) {
+				return ERROR_DEVICE_NOT_CONNECTED;
+			}
+			if (realSetState && realSetState(a_index, a_vibration) == ERROR_SUCCESS) {
+				return ERROR_SUCCESS;
+			}
+			return a_index == 0 ? ERROR_SUCCESS : ERROR_DEVICE_NOT_CONNECTED;
+		}
+
+		bool Detour(void* a_target, void* a_destination)
+		{
+			// jmp qword ptr [rip+0]; <address>
+			std::uint8_t patch[14] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };
+			std::memcpy(patch + 6, &a_destination, sizeof(a_destination));
+
+			DWORD old = 0;
+			if (!VirtualProtect(a_target, sizeof(patch), PAGE_EXECUTE_READWRITE, &old)) {
+				return false;
+			}
+			std::memcpy(a_target, patch, sizeof(patch));
+			VirtualProtect(a_target, sizeof(patch), old, &old);
+			FlushInstructionCache(GetCurrentProcess(), a_target, sizeof(patch));
+			return true;
+		}
+
+		// A copy of the game in the background still has to play: it is told its own window is the
+		// one in front whenever it asks.
+		HWND WINAPI OwnWindowInFront()
+		{
+			static HWND window = nullptr;
+			if (!window) {
+				window = FindWindowExW(nullptr, nullptr, L"Fallout4", nullptr);
+				DWORD pid = 0;
+				while (window && (GetWindowThreadProcessId(window, &pid), pid != GetCurrentProcessId())) {
+					window = FindWindowExW(nullptr, window, L"Fallout4", nullptr);
+				}
+			}
+			return window ? window : GetForegroundWindow();
+		}
+	}
+
+	int Player()
+	{
+		if (player < 0) {
+			char       value[8]{};
+			const auto length = GetEnvironmentVariableA("F4MP_PLAYER", value, sizeof(value));
+			player = (length > 0 && length < sizeof(value)) ? std::clamp(std::atoi(value), 0, 8) : 0;
+		}
+		return player;
+	}
+
+	std::string Suffix()
+	{
+		return Player() > 0 ? std::format("_p{}", Player()) : std::string{};
+	}
+
+	void Install()
+	{
+		const auto& settings = Config::Get();
+		if (Player() == 0 && settings.input == "both" && !settings.playStationPads) {
+			return;  // an ordinary game: leave input alone
+		}
+		allowPad = settings.input != "keyboard";
+
+		if (const auto system = LoadLibraryW(L"xinput1_4.dll")) {
+			realGetState = reinterpret_cast<GetStateFn>(GetProcAddress(system, "XInputGetState"));
+			realSetState = reinterpret_cast<SetStateFn>(GetProcAddress(system, "XInputSetState"));
+		}
+
+		const auto game = LoadLibraryW(L"XINPUT1_3.dll");
+		const auto getState = game ? GetProcAddress(game, "XInputGetState") : nullptr;
+		const auto setState = game ? GetProcAddress(game, "XInputSetState") : nullptr;
+		if (!getState || !setState || !Detour(getState, &GetState) || !Detour(setState, &SetState)) {
+			REX::ERROR("LocalCoop: could not take over XINPUT1_3.dll; controller routing is off");
+			return;
+		}
+
+		if (allowPad && settings.playStationPads) {
+			std::thread(ReadSonyPads).detach();
+		}
+
+		if (settings.fakeFocus) {
+			REL::PatchIAT(&OwnWindowInFront, "USER32.dll", "GetForegroundWindow");
+		}
+
+		REX::INFO("LocalCoop: player {}, input '{}', PlayStation pads {}, fake focus {}", Player(), settings.input,
+			settings.playStationPads, settings.fakeFocus);
+	}
+
+	std::string PadCommand(std::string_view a_args)
+	{
+		std::scoped_lock lock{ padLock };
+		if (a_args.empty()) {
+			const auto now = Clock::now();
+			XINPUT_STATE real{};
+			const bool   xbox = realGetState && realGetState(0, &real) == ERROR_SUCCESS;
+			return std::format("player {} pad {} polls {} virtual {} xbox {} hid {} ({}) lx {} ly {} rx {} ry {} buttons {:04X}",
+				Player(), allowPad ? "on" : "blocked", polls.load(), now < virtualUntil, xbox,
+				hidSeen != Clock::time_point{} && now - hidSeen < 5s, hidName.empty() ? "none" : hidName,
+				hidPad.sThumbLX, hidPad.sThumbLY, hidPad.sThumbRX, hidPad.sThumbRY, hidPad.wButtons);
+		}
+		if (a_args == "off") {
+			virtualUntil = {};
+			++packet;
+			return "ok";
+		}
+
+		std::istringstream in{ std::string{ a_args } };
+		float              lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
+		std::string        buttons = "0";
+		int                ms = 500;
+		if (!(in >> lx >> ly >> rx >> ry >> lt >> rt)) {
+			return "usage: pad <lx> <ly> <rx> <ry> <lt> <rt> [buttons hex] [ms] | pad off | pad";
+		}
+		in >> buttons >> ms;
+
+		const auto axis = [](float a_value) { return static_cast<SHORT>(std::clamp(a_value, -1.0f, 1.0f) * 32767.0f); };
+		const auto trigger = [](float a_value) { return static_cast<BYTE>(std::clamp(a_value, 0.0f, 1.0f) * 255.0f); };
+		virtualPad = {};
+		virtualPad.sThumbLX = axis(lx);
+		virtualPad.sThumbLY = axis(ly);
+		virtualPad.sThumbRX = axis(rx);
+		virtualPad.sThumbRY = axis(ry);
+		virtualPad.bLeftTrigger = trigger(lt);
+		virtualPad.bRightTrigger = trigger(rt);
+		virtualPad.wButtons = static_cast<WORD>(std::strtoul(buttons.c_str(), nullptr, 16));
+		virtualUntil = Clock::now() + std::chrono::milliseconds{ std::clamp(ms, 0, 60000) };
+		++packet;
+		return "ok";
+	}
+}

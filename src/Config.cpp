@@ -1,4 +1,6 @@
-﻿#include "Config.h"
+#include "Config.h"
+
+#include "local/LocalCoop.h"
 
 namespace Config
 {
@@ -37,8 +39,25 @@ namespace Config
 		}
 	}
 
+	namespace
+	{
+		void LoadFile(std::string_view a_path);
+	}
+
 	void Load()
 	{
+		LoadFile(PATH);
+		// One PC, several players: each copy of the game adds its own settings on top.
+		if (LocalCoop::Player() > 0) {
+			LoadFile(std::format("Data/F4SE/Plugins/F4Multiplayer.p{}.ini", LocalCoop::Player()));
+		}
+	}
+
+	namespace
+	{
+	void LoadFile(std::string_view a_path)
+	{
+		const auto PATH = a_path;
 		std::ifstream file{ std::string{ PATH } };
 		if (!file) {
 			REX::INFO("Config: {} not found, using defaults", PATH);
@@ -116,6 +135,12 @@ namespace Config
 				ParseInt(value, settings.keyTeleport, 16);
 			} else if (key == "iKeyPing") {
 				ParseInt(value, settings.keyPing, 16);
+			} else if (key == "sInput") {
+				settings.input = value;
+			} else if (key == "bPlayStationPads") {
+				settings.playStationPads = ParseBool(value);
+			} else if (key == "bFakeFocus") {
+				settings.fakeFocus = ParseBool(value);
 			} else if (key == "bDevChannel") {
 				settings.devChannel = ParseBool(value);
 			} else if (key == "iDevChannelPort") {
@@ -126,6 +151,7 @@ namespace Config
 		}
 
 		REX::INFO("Config: loaded {}", PATH);
+	}
 	}
 
 	const Settings& Get()

@@ -1,4 +1,4 @@
-﻿#include "DevCommands.h"
+#include "DevCommands.h"
 
 #include "game/Equipment.h"
 #include "game/Papyrus.h"
@@ -7,6 +7,7 @@
 #include "game/Party.h"
 #include "game/Voice.h"
 #include "game/WeaponFire.h"
+#include "local/LocalCoop.h"
 #include "net/Session.h"
 #include "steam/Steam.h"
 
@@ -1307,6 +1308,7 @@ namespace DevCommands
 			Entry{ "graph", Graph },
 			Entry{ "event", AnimEvent },
 			Entry{ "remove", Remove },
+			Entry{ "pad", LocalCoop::PadCommand },
 		};
 	}
 

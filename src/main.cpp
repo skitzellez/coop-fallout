@@ -1,6 +1,7 @@
 #include "Config.h"
 #include "DevChannel.h"
 #include "game/FastLoad.h"
+#include "local/LocalCoop.h"
 #include "game/WorldSync.h"
 #include "net/Session.h"
 
@@ -71,11 +72,14 @@ namespace
 
 F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 {
-	F4SE::Init(a_f4se);
+	// Several copies of the game on one PC each get their own log file.
+	static const std::string logName = "F4Multiplayer" + LocalCoop::Suffix();
+	F4SE::Init(a_f4se, { .logName = logName.c_str() });
 
 	REX::INFO("F4Multiplayer loaded");
 
 	Config::Load();
+	LocalCoop::Install();
 
 	if (!F4SE::GetMessagingInterface()->RegisterListener(OnF4SEMessage)) {
 		REX::ERROR("Failed to register F4SE message listener");
