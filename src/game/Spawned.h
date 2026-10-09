@@ -37,7 +37,11 @@ namespace Spawned
 	void Frame();
 	[[nodiscard]] std::vector<std::vector<std::uint8_t>> TakeOutgoing();
 
-	void OnBeforeSaveOrLoad();  // copies are not part of anyone's save
+	void OnBeforeSaveOrLoad();  // notes which copies the save will contain
+	// The co-save lists the copies a save contains, so loading it can remove them.
+	void SaveRecord(const F4SE::SerializationInterface* a_intfc);
+	void LoadRecord(const F4SE::SerializationInterface* a_intfc, std::uint32_t a_length);
+	void RevertRecord();
 	void OnGameLoaded();        // the actors we announced belonged to the game before the load
 	void Reset();               // left the session
 

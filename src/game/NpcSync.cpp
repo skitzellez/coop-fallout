@@ -295,8 +295,9 @@ namespace NpcSync
 		// too, and the others' copies run their own AI rather than freezing with ours.
 		bool GamePaused()
 		{
+			// (A conversation is not a stopped game, whatever the menu counter says.)
 			const auto ui = RE::UI::GetSingleton();
-			return ui && ui->menuMode > 0;
+			return ui && ui->menuMode > 0 && !ui->GetMenuOpen("DialogueMenu"sv);
 		}
 
 		// Fighting, or near enough to a player to be watched closely.

@@ -37,6 +37,10 @@ namespace Puppets
 	// play attacks.)
 	void RedrawWeapon(RE::Actor* a_actor);
 
+	// Health stand-ins lost since the last call (stand-in form ID, amount): what hit them hurt
+	// the player they stand for.
+	[[nodiscard]] std::vector<std::pair<std::uint32_t, float>> TakeStandInDamage();
+
 	// A stand-in's player just fired or swung: it keeps facing where they aim for a moment.
 	void NoteAttack(RE::Actor* a_actor);
 

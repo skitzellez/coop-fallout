@@ -2,6 +2,7 @@
 #include "DevChannel.h"
 #include "game/FastLoad.h"
 #include "local/LocalCoop.h"
+#include "game/Spawned.h"
 #include "game/WorldSync.h"
 #include "net/Session.h"
 
@@ -15,6 +16,7 @@ namespace
 	void OnGameSaved(const F4SE::SerializationInterface* a_intfc)
 	{
 		WorldSync::SaveResyncPoint(a_intfc);
+		Spawned::SaveRecord(a_intfc);
 	}
 
 	void OnGameLoaded(const F4SE::SerializationInterface* a_intfc)
@@ -25,6 +27,8 @@ namespace
 		while (a_intfc->GetNextRecordInfo(type, version, length)) {
 			if (type == 'CONT') {
 				WorldSync::LoadResyncPoint(a_intfc, version, length);
+			} else if (type == 'COPY') {
+				Spawned::LoadRecord(a_intfc, length);
 			}
 		}
 	}
@@ -32,6 +36,7 @@ namespace
 	void OnRevert(const F4SE::SerializationInterface*)
 	{
 		WorldSync::RevertResyncPoint();
+		Spawned::RevertRecord();
 	}
 
 	void OnF4SEMessage(F4SE::MessagingInterface::Message* a_msg)

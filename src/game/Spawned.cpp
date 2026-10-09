@@ -32,6 +32,7 @@ namespace Spawned
 			std::uint32_t        formId = 0;  // our copy, 0 if there is none right now
 			bool                 unusable = false;  // its base isn't an NPC in our game
 			bool                 finished = false;  // its copy died and was left as an ordinary corpse
+			RE::ObjectRefHandle  handle;            // our copy
 		};
 
 		std::mutex                                       lock;  // the two ID maps (read from event sinks)
@@ -49,6 +50,32 @@ namespace Spawned
 		std::uint32_t                             withdrawn = 0;
 		std::uint32_t                             copiesMade = 0;
 		std::uint32_t                             copiesDropped = 0;
+
+		// Copies we deleted since the last load, by form ID. The handle tells the very same actor from a new one the game gave that form ID to.
+		std::unordered_map<std::uint32_t, RE::ObjectRefHandle> dropped;
+		constexpr std::uint32_t    COPIES_RECORD = 'COPY';
+		std::vector<std::uint32_t> inSave;    // live copies when the save now being written started
+		std::vector<std::uint32_t> fromSave;  // copies the loaded save contains
+		Clock::time_point          removeFromSaveAt{};
+		std::uint32_t              removedFromSave = 0;
+
+		// The save we loaded was made while copies of other players' actors stood in the world.
+		void RemoveCopiesFromSave(Clock::time_point a_now)
+		{
+			if (fromSave.empty() || a_now < removeFromSaveAt) {
+				return;
+			}
+			for (const auto id : fromSave) {
+				const auto actor = RE::TESForm::GetFormByID<RE::Actor>(id);
+				if (actor && !actor->IsDeleted() && !actor->IsPlayerRef() && ToNet(id) == id) {
+					actor->Disable();
+					actor->SetDelete(true);
+					++removedFromSave;
+					REX::INFO("Spawned: removed {:08X}, a copy that was in the loaded save", id);
+				}
+			}
+			fromSave.clear();
+		}
 
 		void Map(std::uint32_t a_netId, std::uint32_t a_formId)
 		{
@@ -155,6 +182,9 @@ namespace Spawned
 				} else {
 					actor->Disable();
 					actor->SetDelete(true);
+					// Deleting one whose cell is not loaded doesn't always take; if it shows up
+					// again it is deleted again rather than taken for an actor of ours.
+					dropped[a_entry.formId] = a_entry.handle;
 				}
 				++copiesDropped;
 			}
@@ -187,6 +217,7 @@ namespace Spawned
 				return;
 			}
 			a_entry.formId = actor->GetFormID();
+			a_entry.handle = handle;
 			Outfit(actor, a_entry.spawn.items);
 			Map(a_netId, a_entry.formId);
 			++copiesMade;
@@ -294,6 +325,21 @@ namespace Spawned
 		if (ToNet(formId) != formId) {
 			return true;
 		}
+		// A copy of someone else's actor that the loaded save contains is about to be removed; it
+		// must not be taken for an actor of ours.
+		if (std::ranges::find(fromSave, formId) != fromSave.end()) {
+			return false;
+		}
+		if (const auto it = dropped.find(formId); it != dropped.end()) {
+			if (it->second.get().get() == a_actor) {
+				if (!a_actor->IsDeleted()) {
+					a_actor->Disable();
+					a_actor->SetDelete(true);
+				}
+				return false;
+			}
+			dropped.erase(it);  // the form ID belongs to a new actor now
+		}
 		if (localId == 0 || localId > Protocol::MAX_SPAWNED_CREATOR || mine.size() >= MAX_ANNOUNCED || counter >= Protocol::MAX_SPAWNED_COUNTER ||
 			a_actor->IsPlayerRef() || Puppets::IsPuppet(a_actor) || a_actor->IsDead(false) || a_actor->IsDisabled() || !a_actor->Get3D() || !a_actor->GetParentCell()) {
 			return false;
@@ -359,7 +405,15 @@ namespace Spawned
 		if (localId == 0 || now < nextUpkeep) {
 			return;
 		}
+		// We stood still (a loading screen): time that passed then doesn't count towards an actor
+		// being gone, and the others need a moment to take over what we left behind.
+		if (nextUpkeep != Clock::time_point{} && now - nextUpkeep > 1s) {
+			for (auto& [id, entry] : mine) {
+				entry.missingSince.reset();
+			}
+		}
 		nextUpkeep = now + UPKEEP_INTERVAL;
+		RemoveCopiesFromSave(now);
 		KeepMine(now);
 		KeepTheirs(now);
 	}
@@ -369,18 +423,59 @@ namespace Spawned
 		return std::exchange(outgoing, {});
 	}
 
+	// Copies are not deleted for a save (deleting an actor the game is still setting up, right
+	// before it writes the save, crashed it). They are listed in the co-save instead, and removed
+	// when that save is loaded: by then they belong to a moment that is over.
 	void OnBeforeSaveOrLoad()
 	{
-		holdUntil = Clock::now() + HOLD_AFTER_SAVE;
-		for (auto& [id, entry] : theirs) {
-			if (entry.formId != 0) {
-				DropCopy(id, entry, true);
+		inSave.clear();
+		for (const auto& [id, entry] : theirs) {
+			const auto actor = CopyOf(entry);
+			if (actor && !actor->IsDead(false)) {
+				inSave.push_back(entry.formId);
 			}
 		}
 	}
 
+	void SaveRecord(const F4SE::SerializationInterface* a_intfc)
+	{
+		const auto count = static_cast<std::uint32_t>(inSave.size());
+		if (count == 0) {
+			return;
+		}
+		if (!a_intfc->OpenRecord(COPIES_RECORD, 1) || !a_intfc->WriteRecordData(count)) {
+			REX::ERROR("Spawned: failed to save the list of copies");
+			return;
+		}
+		for (const auto id : inSave) {
+			a_intfc->WriteRecordData(id);
+		}
+	}
+
+	void LoadRecord(const F4SE::SerializationInterface* a_intfc, std::uint32_t a_length)
+	{
+		fromSave.clear();
+		std::uint32_t count = 0;
+		if (a_length < sizeof(count) || a_intfc->ReadRecordData(count) != sizeof(count) || count > (a_length - sizeof(count)) / sizeof(std::uint32_t)) {
+			return;
+		}
+		for (std::uint32_t i = 0; i < count; ++i) {
+			std::uint32_t id = 0;
+			if (a_intfc->ReadRecordData(id) == sizeof(id) && (id >> 24) == 0xFF) {
+				fromSave.push_back(id);
+			}
+		}
+	}
+
+	void RevertRecord()
+	{
+		fromSave.clear();
+	}
+
 	void OnGameLoaded()
 	{
+		removeFromSaveAt = Clock::now() + 2s;
+		dropped.clear();  // form IDs mean something else in the loaded game
 		// The loaded game has its own runtime actors, under form IDs that may now be someone else's.
 		for (const auto& [id, entry] : mine) {
 			Withdraw(id);

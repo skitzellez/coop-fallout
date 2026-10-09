@@ -34,6 +34,7 @@ namespace Puppets
 			std::uint32_t                         stops = 0;
 			std::chrono::steady_clock::time_point nextMoveCheck{};  // when the walk state is next re-asserted
 			RE::BSFixedString                     gait;  // see SetGait
+			float                                 healthAfterTopUp = 0.0f;  // a stand-in's health when last topped up
 			std::chrono::steady_clock::time_point lastAttack{};  // a stand-in's last shot or swing
 			std::uint32_t                         gaitTried = 0;
 			std::uint32_t                         gaitAccepted = 0;
@@ -71,11 +72,28 @@ namespace Puppets
 
 		// Damage to a stand-in is meaningless (the real player is elsewhere), and a dying or
 		// staggered puppet fights the forced transform, so keep it at full health.
+		std::vector<std::pair<std::uint32_t, float>> standInDamage;  // (stand-in, health lost), under lock
+
 		void KeepHealthy(RE::Actor* a_actor)
 		{
 			const auto values = RE::ActorValue::GetSingleton();
 			if (values && values->health) {
-				static_cast<RE::ActorValueOwner*>(a_actor)->RestoreActorValue(*values->health, 100000.0f);
+				auto&       owner = static_cast<RE::ActorValueOwner&>(*a_actor);
+				// The game worked out what the hit did to someone wearing this armor. Melee hits
+				// come with no figure in their hit event, so this is the one place it shows.
+				// Measured against what the stand-in had after the last top-up, not against its
+				// maximum: radiation lowers how far it can be topped up, and that is not a hit.
+				const float before = owner.GetActorValue(*values->health);
+				owner.RestoreActorValue(*values->health, 100000.0f);
+				const float after = owner.GetActorValue(*values->health);
+				std::scoped_lock l{ lock };
+				if (const auto it = puppets.find(a_actor); it != puppets.end()) {
+					const float lost = it->second.healthAfterTopUp - before;
+					if (it->second.healthAfterTopUp > 0.0f && lost > 0.5f && standInDamage.size() < 64) {
+						standInDamage.emplace_back(a_actor->GetFormID(), lost);
+					}
+					it->second.healthAfterTopUp = after;
+				}
 			}
 		}
 
@@ -466,6 +484,12 @@ namespace Puppets
 			it->second.redraw = true;
 			it->second.nextDrawAttempt = std::chrono::steady_clock::now() + 1s;  // let the equipping finish
 		}
+	}
+
+	std::vector<std::pair<std::uint32_t, float>> TakeStandInDamage()
+	{
+		std::scoped_lock l{ lock };
+		return std::exchange(standInDamage, {});
 	}
 
 	void NoteAttack(RE::Actor* a_actor)

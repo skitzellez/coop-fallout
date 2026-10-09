@@ -742,6 +742,7 @@ namespace Session
 	{
 		// What we knew about the world described the game before the load.
 		WorldSync::Reset();
+		WorldSync::OnGameLoaded();
 		Spawned::OnGameLoaded();
 		QuestSync::Rebaseline();
 		MapShare::Rebaseline();

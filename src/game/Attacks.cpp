@@ -102,8 +102,14 @@ namespace Attacks
 		if (name.starts_with("meleestart")) {
 			return true;
 		}
-		if (name.starts_with("pa_") || !name.contains("attack")) {
+		if (name.starts_with("pa_")) {
 			return false;
+		}
+		// Creature moves that don't have "attack" in their name (mole rats, bugs, hounds...).
+		static constexpr std::array CREATURE_MOVES{ "bite"sv, "lunge"sv, "swipe"sv, "claw"sv, "pounce"sv, "leap"sv, "charge"sv, "slam"sv, "spit"sv, "burrow"sv,
+			"tunnel"sv, "emerge"sv, "ambush"sv, "sting"sv };
+		if (!name.contains("attack")) {
+			return std::ranges::any_of(CREATURE_MOVES, [&](std::string_view a_move) { return name.contains(a_move); });
 		}
 		// "attackStart", "attackStartAuto", "attackStop", "attackRelease"...: firing a gun, which
 		// WeaponFire replays per shot. "attackStart_Bite1" and the like are creature moves.

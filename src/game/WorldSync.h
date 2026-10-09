@@ -24,6 +24,9 @@ namespace WorldSync
 	// Something in this world hit our own player since the last call (for the flinch others see).
 	[[nodiscard]] bool TakePlayerHit();
 
+	// A save was loaded: the session's changes since it are about to arrive, our own among them.
+	void OnGameLoaded();
+
 	void ApplyRemoteHealth(std::uint32_t a_refId, float a_health);
 	void ApplyContainerChange(const Protocol::IndexedContainerChange& a_change);
 	void ApplyRemotePickup(std::uint32_t a_refId);

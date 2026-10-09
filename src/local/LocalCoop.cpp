@@ -367,6 +367,14 @@ namespace LocalCoop
 			}
 			return window ? window : GetForegroundWindow();
 		}
+
+		HWND WINAPI NoOtherGameWindow(LPCSTR a_class, LPCSTR a_title)
+		{
+			if (a_class && !IS_INTRESOURCE(a_class) && _stricmp(a_class, "Fallout4") == 0) {
+				return nullptr;
+			}
+			return FindWindowA(a_class, a_title);
+		}
 	}
 
 	int Player()
@@ -438,6 +446,10 @@ namespace LocalCoop
 		if (settings.fakeFocus) {
 			REL::PatchIAT(&OwnWindowInFront, "USER32.dll", "GetForegroundWindow");
 		}
+		// One game per player on this PC: the game's "am I already running?" look-up finds nothing.
+		// (Started together, two games get past it by luck of timing; a game restarted while the
+		// other runs - after a crash - would not.)
+		REL::PatchIAT(&NoOtherGameWindow, "USER32.dll", "FindWindowA");
 
 		REX::INFO("LocalCoop: player {}, input '{}', controller '{}', PlayStation pads {}, fake focus {}", Player(), settings.input, settings.pad,
 			settings.playStationPads, settings.fakeFocus);

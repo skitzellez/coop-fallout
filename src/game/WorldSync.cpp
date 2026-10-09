@@ -43,6 +43,17 @@ namespace WorldSync
 		std::vector<OwnTake> ownTakeInbox;   // from the event sink (inboxLock)
 		std::vector<OwnTake> unnumberedTakes;
 		std::uint32_t        takeConflicts = 0;
+		Clock::time_point    ownReplayUntil{};  // after a load: our own later changes are applied to the world again
+		std::uint32_t        ownReplayed = 0;
+		struct StandInAttacker
+		{
+			std::uint32_t     attacker = 0;  // network ID, 0 = the local player
+			bool              byPlayer = false;
+			Clock::time_point at{};
+		};
+		std::unordered_map<std::uint32_t, StandInAttacker> lastStandInAttacker;  // by stand-in form ID (inboxLock)
+		std::uint32_t                                      standInHitsSent = 0;
+		std::uint32_t                                      standInHitsDropped = 0;
 		std::atomic<std::uint32_t> ourHits{ 0 };       // hits we landed on shareable actors
 		std::uint32_t              healthSent = 0;     // health reports sent after them
 		std::uint32_t              healthHeard = 0;    // health reports from other players
@@ -270,14 +281,11 @@ namespace WorldSync
 					}
 				}
 				// An NPC another game runs only plays its attacks here; that game reports its hits.
-				if (victim && Puppets::IsPuppet(victim) && (byPlayer || (IsShareableRef(attacker) && NpcSync::RunsLocally(attacker)))) {
-					if ((!byPlayer || friendlyFire) && a_event.usesHitData) {
-						const float damage = a_event.hitData.healthDamage > 0.0f ? a_event.hitData.healthDamage : a_event.hitData.totalDamage;
-						if (damage > 0.0f) {
-							std::scoped_lock l{ inboxLock };
-							standInHits.push_back({ victim->GetFormID(), damage, byPlayer, attacker });
-						}
-					}
+				// What it cost them is read off the stand-in (Puppets::TakeStandInDamage): melee hits
+				// carry no figure here.
+				if (victim && Puppets::IsPuppet(victim)) {
+					std::scoped_lock l{ inboxLock };
+					lastStandInAttacker[victim->GetFormID()] = { attacker, byPlayer, Clock::now() };
 				}
 				if (!byPlayer) {
 					return RE::BSEventNotifyControl::kContinue;
@@ -504,10 +512,28 @@ namespace WorldSync
 					GiveBack(a_change, item, want - have);
 				}
 			}
-			const auto command = a_change.count < 0 ?
-				std::format("{:08X}.removeitem {:08X} {}", container->GetFormID(), a_change.item, -static_cast<std::int64_t>(a_change.count)) :
-				std::format("{:08X}.additem {:08X} {}", container->GetFormID(), a_change.item, a_change.count);
-			RE::Console::ExecuteCommand(command.c_str());
+			if (a_change.count < 0) {
+				// Through the engine rather than the console's removeitem, which takes from one stack
+				// only: a corpse's own caps and caps put there later are two stacks.
+				auto remaining = static_cast<std::uint32_t>(-static_cast<std::int64_t>(a_change.count));
+				for (int pass = 0; pass < 6 && remaining > 0; ++pass) {
+					std::uint32_t before = 0;
+					container->GetItemCount(before, item, false);
+					if (before == 0) {
+						break;
+					}
+					RE::TESObjectREFR::RemoveItemData data{ item, static_cast<std::int32_t>((std::min)(before, remaining)) };
+					container->RemoveItem(data);
+					std::uint32_t after = 0;
+					container->GetItemCount(after, item, false);
+					if (after >= before) {
+						break;
+					}
+					remaining -= (std::min)(remaining, before - after);
+				}
+				return true;
+			}
+			RE::Console::ExecuteCommand(std::format("{:08X}.additem {:08X} {}", container->GetFormID(), a_change.item, a_change.count).c_str());
 			return true;
 		}
 
@@ -736,13 +762,32 @@ namespace WorldSync
 		for (const auto id : a_state.deadActors) {
 			ApplyRemoteDeath(id);
 		}
-		// The server sends the changes our world doesn't have: those made since our save. Our own
-		// are skipped. We loaded a save from before them, so replaying them would take loot from
-		// the container that isn't in our inventory any more (or duplicate what we put in).
+		// The server sends the changes our world doesn't have: those made since our save. That
+		// includes our own, when we loaded a save from before we made them. The session remembers
+		// them, and so does every other player's world, so they are applied to ours as well:
+		// what we took after that save is gone from the container (and not in the inventory we
+		// loaded: it was taken in a future that no longer happened for us, but nobody can take
+		// it twice); what we put in is in the container and comes out of our inventory.
+		const bool afterLoad = Clock::now() < ownReplayUntil;
 		for (const auto& change : a_state.containerChanges) {
 			const bool ours = ownIds.contains(change.playerId);
-			ownSkipped += ours && change.index >= containerNext;
-			OfferContainerChange(change.index, change.change, ours);
+			const bool undone = ours && afterLoad && change.index >= containerNext;
+			ownSkipped += ours && !undone && change.index >= containerNext;
+			if (undone && change.change.count > 0) {
+				const auto player = RE::PlayerCharacter::GetSingleton();
+				const auto item = RE::TESForm::GetFormByID(change.change.item);
+				std::uint32_t have = 0;
+				if (player && item && item->As<RE::TESBoundObject>()) {
+					player->GetItemCount(have, item, false);
+					const auto back = (std::min)(have, static_cast<std::uint32_t>(change.change.count));
+					if (back > 0) {
+						RE::TESObjectREFR::RemoveItemData data{ item, static_cast<std::int32_t>(back) };
+						player->RemoveItem(data);
+					}
+				}
+			}
+			ownReplayed += undone;
+			OfferContainerChange(change.index, change.change, ours && !undone);
 		}
 		for (const auto id : a_state.pickedUp) {
 			ApplyRemotePickup(id);
@@ -756,6 +801,11 @@ namespace WorldSync
 		REX::INFO("WorldSync: session state: {} dead, {} container changes from #{}, {} pickups, {} doors, {} quest stages",
 			a_state.deadActors.size(), a_state.containerChanges.size(), a_state.containerFirstIndex, a_state.pickedUp.size(),
 			a_state.refStates.size(), a_state.questStages.size());
+	}
+
+	void OnGameLoaded()
+	{
+		ownReplayUntil = Clock::now() + 30s;
 	}
 
 	bool TakePlayerHit()
@@ -889,6 +939,30 @@ namespace WorldSync
 				outgoing.push_back(Protocol::Encode(Protocol::PlayerHit{ playerId, hit.damage, hit.byPlayer, hit.attacker }, Protocol::MessageType::kPlayerHit));
 			}
 		}
+		// Health stand-ins lost: their players take it, if it came from us (with friendly fire on)
+		// or from an NPC our game runs. A copy of someone else's NPC does no damage here, and that
+		// NPC's own game reports its hits.
+		for (const auto& [standIn, lost] : Puppets::TakeStandInDamage()) {
+			StandInAttacker by;
+			{
+				std::scoped_lock l{ inboxLock };
+				if (const auto it = lastStandInAttacker.find(standIn); it != lastStandInAttacker.end()) {
+					by = it->second;
+				}
+			}
+			const bool known = by.at != Clock::time_point{} && Clock::now() - by.at < 2s;
+			const bool counts = known && (by.byPlayer ? friendlyFire.load() : (IsShareableRef(by.attacker) && NpcSync::RunsLocally(by.attacker)));
+			const auto playerId = counts ? RemotePlayers::PlayerIdFor(standIn) : 0;
+			if (playerId == 0) {
+				++standInHitsDropped;
+				continue;
+			}
+			outgoing.push_back(Protocol::Encode(Protocol::PlayerHit{ playerId, lost, by.byPlayer, by.attacker }, Protocol::MessageType::kPlayerHit));
+			if (standInHitsSent < 40) {
+				REX::INFO("WorldSync: stand-in {:08X} lost {:.1f} health to {:08X}", standIn, lost, by.attacker);
+			}
+			++standInHitsSent;
+		}
 
 		const auto now = Clock::now();
 		MatchPickups(now, newActivations, newPickups);
@@ -1004,6 +1078,6 @@ namespace WorldSync
 	{
 		return std::format("dead={} pending={} reported={} applied={} containerNext={} pendingLoot={} pendingPickups={} watched={} pendingDoors={} personal={} ownSkipped={}",
 			dead.size(), pending.size(), reported, applied, containerNext, pendingContainer.size(), pendingPickups.size(), watched.size(), pendingRefStates.size(), personalSkipped,
-			ownSkipped) + std::format(" takeConflicts={} givenBack={} ourHits={} healthSent={} healthHeard={} healthSet={}", takeConflicts, itemsGivenBack, ourHits.load(), healthSent, healthHeard, healthSet);
+			ownSkipped) + std::format(" takeConflicts={} givenBack={} ourHits={} healthSent={} healthHeard={} healthSet={} standInHits={}/{} ownReplayed={}", takeConflicts, itemsGivenBack, ourHits.load(), healthSent, healthHeard, healthSet, standInHitsSent, standInHitsSent + standInHitsDropped, ownReplayed);
 	}
 }
