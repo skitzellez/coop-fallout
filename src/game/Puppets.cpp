@@ -33,6 +33,10 @@ namespace Puppets
 			std::uint32_t                         startsAccepted = 0;
 			std::uint32_t                         stops = 0;
 			std::chrono::steady_clock::time_point nextMoveCheck{};  // when the walk state is next re-asserted
+			RE::BSFixedString                     gait;  // see SetGait
+			std::chrono::steady_clock::time_point lastAttack{};  // a stand-in's last shot or swing
+			std::uint32_t                         gaitTried = 0;
+			std::uint32_t                         gaitAccepted = 0;
 			float                                 shownHeading = 0.0f;  // where a stand-in is turned to right now
 			bool                                  hasShownHeading = false;
 		};
@@ -145,9 +149,16 @@ namespace Puppets
 				stopped = graph->NotifyAnimationGraphImpl(moveStop) ? 1 : 0;
 				moving = false;
 			}
+			std::uint32_t gaitTried = 0, gaitAccepted = 0;
+			if (recheck && motion.speed > MOVE_START && !a_puppet.gait.empty()) {
+				gaitTried = 1;
+				gaitAccepted = graph->NotifyAnimationGraphImpl(a_puppet.gait) ? 1 : 0;
+			}
 			if (tried || stopped || recheck) {
 				std::scoped_lock l{ lock };
 				if (const auto it = puppets.find(a_actor); it != puppets.end()) {
+					it->second.gaitTried += gaitTried;
+					it->second.gaitAccepted += gaitAccepted;
 					it->second.startsTried += tried;
 					it->second.startsAccepted += accepted;
 					it->second.stops += stopped;
@@ -235,8 +246,13 @@ namespace Puppets
 				// turns to face where it runs (only the camera keeps looking ahead). A stand-in kept
 				// on the player's view direction would glide sideways with its legs running forward.
 				constexpr float TWO_PI = 2.0f * std::numbers::pi_v<float>;
-				const bool      facingTravel = puppet->kind == Kind::kPlayer && !(puppet->target.flags & Protocol::kWeaponDrawn) &&
-				                               puppet->target.speed > MOVE_START;
+				// With a weapon out the real character side-steps, but a stand-in only has the
+				// forward run to play: sideways or backwards it would run on the spot facing its
+				// aim while gliding. So it turns to where it runs then too, except for a moment
+				// after each shot or swing, when where it aims is what matters.
+				const bool      fighting = std::chrono::steady_clock::now() - puppet->lastAttack < 1500ms;
+				const bool      facingTravel = puppet->kind == Kind::kPlayer && puppet->target.speed > MOVE_START &&
+				                               (!(puppet->target.flags & Protocol::kWeaponDrawn) || !fighting);
 				float           heading = puppet->target.heading + (facingTravel ? puppet->target.direction * TWO_PI : 0.0f);
 				if (puppet->kind == Kind::kPlayer) {
 					// Turn there quickly instead of snapping.
@@ -436,9 +452,9 @@ namespace Puppets
 			if (puppet.kind != Kind::kPlayer && puppet.startsTried == 0 && !(puppet.hasTarget && puppet.target.speed > MOVE_START)) {
 				continue;  // an NPC that has not moved
 			}
-			out += std::format(" [{:08X} moving={} speed={:.0f} dir={:.2f} moveMode={:04X} flags={:02X} moveStart={}/{} moveStop={}]",
+			out += std::format(" [{:08X} moving={} speed={:.0f} dir={:.2f} moveMode={:04X} flags={:02X} moveStart={}/{} moveStop={} gait={}/{}]",
 				puppet.formId, puppet.moving, puppet.target.speed, puppet.target.direction, puppet.target.moveMode, puppet.target.flags,
-				puppet.startsAccepted, puppet.startsTried, puppet.stops);
+				puppet.startsAccepted, puppet.startsTried, puppet.stops, puppet.gaitAccepted, puppet.gaitTried);
 		}
 		return out;
 	}
@@ -449,6 +465,22 @@ namespace Puppets
 		if (const auto it = puppets.find(a_actor); it != puppets.end()) {
 			it->second.redraw = true;
 			it->second.nextDrawAttempt = std::chrono::steady_clock::now() + 1s;  // let the equipping finish
+		}
+	}
+
+	void NoteAttack(RE::Actor* a_actor)
+	{
+		std::scoped_lock l{ lock };
+		if (const auto it = puppets.find(a_actor); it != puppets.end()) {
+			it->second.lastAttack = std::chrono::steady_clock::now();
+		}
+	}
+
+	void SetGait(RE::Actor* a_actor, const std::string& a_trigger)
+	{
+		std::scoped_lock l{ lock };
+		if (const auto it = puppets.find(a_actor); it != puppets.end()) {
+			it->second.gait = a_trigger.c_str();
 		}
 	}
 

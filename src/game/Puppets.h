@@ -37,6 +37,14 @@ namespace Puppets
 	// play attacks.)
 	void RedrawWeapon(RE::Actor* a_actor);
 
+	// A stand-in's player just fired or swung: it keeps facing where they aim for a moment.
+	void NoteAttack(RE::Actor* a_actor);
+
+	// The gait a four-legged creature's owner last put it in ("ToTrotForward"...). The copy is
+	// put back into it while it moves: its graph has no "moveStart", and a gait change that
+	// arrives while it is mid-turn or mid-attack is refused and would leave it gliding.
+	void SetGait(RE::Actor* a_actor, const std::string& a_trigger);
+
 	// Sets the puppet's target motion; applied on the actor's next update.
 	void SetTarget(RE::Actor* a_actor, const Motion& a_motion);
 

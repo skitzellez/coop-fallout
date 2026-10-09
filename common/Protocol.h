@@ -137,6 +137,7 @@ namespace Protocol
 		kInAir = 1 << 3,      // off the ground (jumping or falling)
 		kJumping = 1 << 4,    // left the ground by jumping rather than falling
 		kSwimming = 1 << 5,
+		kPaused = 1 << 6,     // a menu has their game stopped (pause menu, Pip-Boy, a message box)
 	};
 
 	// A player's transform and movement, sampled on the owning client.

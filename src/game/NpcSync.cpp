@@ -315,6 +315,60 @@ namespace NpcSync
 			});
 		}
 
+		bool          wasPaused = false;
+		std::uint32_t pauseHandOvers = 0;
+
+		// A menu stopped our game: the NPCs we run would stand frozen for everyone. They go back to
+		// the pool at once, so another player's game carries on with them. Not our companion, which
+		// follows us.
+		void HandOverWhilePaused()
+		{
+			std::vector<std::uint32_t> released;
+			for (auto it = owned.begin(); it != owned.end();) {
+				const auto actor = LoadedActor(it->first);
+				if (actor && IsOurCompanion(actor)) {
+					++it;
+					continue;
+				}
+				owners.erase(it->first);
+				released.push_back(it->first);
+				it = owned.erase(it);
+			}
+			claimedAt.clear();
+			pauseHandOvers += !released.empty();
+			SendList(released, [](const std::vector<std::uint32_t>& a) { return Protocol::EncodeRelease(a); }, true);
+		}
+
+		// An enemy another game is running is switched off here (a trigger or quest step there
+		// brought it to life; ours hasn't happened): it is in the shared world now, so it is
+		// switched on here too. Only ones near us; the rest come to life when we get there.
+		std::unordered_map<std::uint32_t, Clock::time_point> switchedOnAt;
+		std::uint32_t                                        switchedOn = 0;
+		constexpr float                                      SWITCH_ON_WITHIN = 10000.0f;
+
+		void SwitchOnIfOff(const Protocol::ActorState& a_state, Clock::time_point a_now)
+		{
+			if (Protocol::IsSpawnedId(a_state.refId)) {
+				return;
+			}
+			const auto actor = RE::TESForm::GetFormByID<RE::Actor>(a_state.refId);
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			if (!actor || !player || actor->IsDeleted() || !actor->IsDisabled() || actor->IsDead(false) || !player->GetParentCell()) {
+				return;
+			}
+			if (SpaceOf(player) != std::pair{ a_state.cell, a_state.worldspace } ||
+				player->data.location.GetDistance({ a_state.x, a_state.y, a_state.z }) > SWITCH_ON_WITHIN) {
+				return;
+			}
+			if (const auto last = switchedOnAt.find(a_state.refId); last != switchedOnAt.end() && a_now - last->second < 10s) {
+				return;
+			}
+			switchedOnAt[a_state.refId] = a_now;
+			++switchedOn;
+			RE::Console::ExecuteCommand(std::format("{:08X}.enable", a_state.refId).c_str());
+			REX::INFO("NpcSync: {:08X} is active in another player's game; switched it on here", a_state.refId);
+		}
+
 		// Gives back every NPC we run and lets go of the ones we copy.
 		void LeaveAll()
 		{
@@ -546,6 +600,7 @@ namespace NpcSync
 		const auto now = Clock::now();
 		for (const auto& state : a_states) {
 			Spawned::NoteState(state);
+			SwitchOnIfOff(state, now);
 			const auto owner = OwnerOf(state.refId);
 			if (owner == 0 || owner == localId || !LoadedActor(state.refId)) {
 				continue;
@@ -587,6 +642,9 @@ namespace NpcSync
 		const auto it = mirrors.find(a_refId);
 		const auto actor = it != mirrors.end() ? LoadedActor(a_refId) : nullptr;
 		if (actor && it->second.registered == actor) {
+			if (a_trigger.starts_with("To")) {
+				Puppets::SetGait(actor, a_trigger);
+			}
 			Attacks::Play(actor, a_trigger);
 		}
 	}
@@ -629,7 +687,12 @@ namespace NpcSync
 			LeaveAll();
 			return;
 		}
-		if (now >= nextScan) {
+		const bool paused = GamePaused();
+		if (paused && !wasPaused) {
+			HandOverWhilePaused();
+		}
+		wasPaused = paused;
+		if (!paused && now >= nextScan) {
 			nextScan = now + SCAN_INTERVAL;
 			Scan(now);
 		}
@@ -698,6 +761,7 @@ namespace NpcSync
 		const auto minDelay = mirrors.empty() ? 0 : std::ranges::min(delays);
 		const auto maxDelay = mirrors.empty() ? 0 : std::ranges::max(delays);
 		return std::format("npcs: owned={} fast={} mirrored={} puppeted={} known={} talkingTo={:08X} conversations={} fallbacks={} handOffs={} delayMs={}-{}", owned.size(),
-			fastNpcs, mirrors.size(), puppeted, owners.size(), talkingTo, conversations, localFallbacks, handOffs, minDelay, maxDelay);
+			fastNpcs, mirrors.size(), puppeted, owners.size(), talkingTo, conversations, localFallbacks, handOffs, minDelay, maxDelay) +
+		       std::format(" pauseHandOvers={} switchedOn={}", pauseHandOvers, switchedOn);
 	}
 }

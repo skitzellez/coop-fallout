@@ -424,6 +424,9 @@ namespace Session
 			default:
 				break;
 			}
+			if (GamePaused()) {
+				state.flags |= Protocol::kPaused;
+			}
 			return state;
 		}
 

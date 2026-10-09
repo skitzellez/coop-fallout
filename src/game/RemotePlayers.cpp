@@ -161,6 +161,10 @@ namespace RemotePlayers
 			if (a_player.downed) {
 				return a_player.name + " (down - help them up)";
 			}
+			// Their game is stopped: nothing can hurt them and they can't act until they are back.
+			if (!a_player.snapshots.empty() && (a_player.snapshots.back().state.flags & Protocol::kPaused)) {
+				return a_player.name + " (in a menu)";
+			}
 			if (a_player.health == 0) {
 				return a_player.name + " (dead)";
 			}
@@ -361,6 +365,7 @@ namespace RemotePlayers
 	void PlayShot(std::uint32_t a_id)
 	{
 		if (const auto it = players.find(a_id); it != players.end()) {
+			Puppets::NoteAttack(GetActor(it->second));
 			WeaponFire::PlayShot(GetActor(it->second));
 		}
 	}
@@ -368,6 +373,9 @@ namespace RemotePlayers
 	void PlayAttack(std::uint32_t a_id, const std::string& a_trigger)
 	{
 		if (const auto it = players.find(a_id); it != players.end()) {
+			if (Attacks::IsAttackTrigger(a_trigger)) {
+				Puppets::NoteAttack(GetActor(it->second));
+			}
 			Attacks::Play(GetActor(it->second), a_trigger);
 		}
 	}
