@@ -1,4 +1,5 @@
 #include "Config.h"
+#include "CrashLog.h"
 #include "DevChannel.h"
 #include "game/FastLoad.h"
 #include "local/LocalCoop.h"
@@ -84,6 +85,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 
 	REX::INFO("F4Multiplayer loaded");
 
+	CrashLog::Install(LocalCoop::Suffix());
 	Config::Load();
 	LocalCoop::Install();
 	// As early as possible, so the main menu never lists another player's saves (repeated once the
