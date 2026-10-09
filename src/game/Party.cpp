@@ -647,6 +647,12 @@ namespace Party
 		Downed::Reset();
 	}
 
+	bool InOpening(std::uint32_t a_id)
+	{
+		const auto it = known.find(a_id);
+		return it != known.end() && it->second.hasStatus && it->second.status.opening;
+	}
+
 	std::string Describe()
 	{
 		std::string out = std::format("party: rtt={}ms unstable={} xp={:.0f} xpCredit={:.0f} xpWithheld={}", roundTripMs, unstable, lastXp.value_or(-1.0f), xpCredit, xpWithheld);

@@ -1,8 +1,10 @@
-﻿#include "game/RemotePlayers.h"
+#include "game/RemotePlayers.h"
 
 #include "Config.h"
 #include "game/Equipment.h"
+#include "game/Party.h"
 #include "game/Puppets.h"
+#include "game/Story.h"
 #include "game/WeaponFire.h"
 
 namespace RemotePlayers
@@ -369,7 +371,10 @@ namespace RemotePlayers
 			movingFrames += !remote.snapshots.empty() && remote.snapshots.back().state.speed > 0.0f && now - remote.snapshots.back().received < 1s;
 			const auto sampled = Sample(remote, now);
 			const auto state = sampled ? std::optional{ sampled->state } : std::nullopt;
-			bool       visible = state && localCell && !loading && SameSpace(*state, localCell);
+			// The opening (pre-war house to leaving Vault 111) is each player's own: two players starting
+			// together stand on the very same spot in it, so nobody is shown there.
+			const bool opening = Story::InOpening() || Party::InOpening(id);
+			bool       visible = state && localCell && !loading && !opening && SameSpace(*state, localCell);
 			if (visible && localCell->IsExterior()) {
 				const auto& p = player->data.location;
 				const float dx = state->x - p.x;

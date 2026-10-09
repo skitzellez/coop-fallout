@@ -38,5 +38,8 @@ namespace Party
 
 	void Reset();
 
+	// The player is still in the game's opening (before leaving Vault 111), as far as we know.
+	[[nodiscard]] bool InOpening(std::uint32_t a_id);
+
 	[[nodiscard]] std::string Describe();
 }
