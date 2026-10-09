@@ -96,6 +96,10 @@ namespace Attacks
 		std::string name{ a_name };
 		std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		// Paired kill moves need both actors in step; they are not replayed.
+		// Feral ghouls and other melee creatures swing with "meleeStart_3" and the like.
+		if (name.starts_with("meleestart")) {
+			return true;
+		}
 		if (name.starts_with("pa_") || !name.contains("attack")) {
 			return false;
 		}
@@ -121,7 +125,9 @@ namespace Attacks
 		// changes, combat idles, the blend controls of the walk cycle, reloading, staggering.
 		// Without these a copy's animation graph drifts away from the real actor's and then refuses
 		// to start walking: it slides.
-		static constexpr std::array PREFIXES{ "turn"sv, "walk"sv, "run"sv, "sprint"sv, "sneak"sv, "dyn_"sv, "cyclic"sv, "reload"sv, "stagger"sv, "hitflinch"sv, "hitreaction"sv };
+		static constexpr std::array PREFIXES{ "turn"sv, "walk"sv, "run"sv, "sprint"sv, "sneak"sv, "dyn_"sv, "cyclic"sv, "reload"sv, "stagger"sv, "hitflinch"sv, "hitreaction"sv,
+			// Four-legged creatures change gait with "ToWalkForward", "ToTrotForward", "ToRunForward"...
+			"towalk"sv, "totrot"sv, "torun"sv, "tosprint"sv, "toidle"sv, "idlestop"sv };
 		return std::ranges::any_of(PREFIXES, [&](std::string_view a_prefix) { return name.starts_with(a_prefix); });
 	}
 
