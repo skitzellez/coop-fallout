@@ -281,6 +281,36 @@ namespace LocalCoop
 			return a_index == 0 ? ERROR_SUCCESS : ERROR_DEVICE_NOT_CONNECTED;
 		}
 
+		using GetCapsFn = DWORD(WINAPI*)(DWORD, DWORD, XINPUT_CAPABILITIES*);
+		GetCapsFn                  realGetCaps = nullptr;
+		std::atomic<std::uint64_t> capsPolls{ 0 };
+
+		// The game only reads a controller it believes is plugged in.
+		DWORD WINAPI GetCapabilities(DWORD a_index, DWORD a_flags, XINPUT_CAPABILITIES* a_caps)
+		{
+			++capsPolls;
+			if (!a_caps || a_index > 3) {
+				return ERROR_BAD_ARGUMENTS;
+			}
+			if (!allowPad) {
+				return ERROR_DEVICE_NOT_CONNECTED;
+			}
+			if (realGetCaps && realGetCaps(a_index, a_flags, a_caps) == ERROR_SUCCESS) {
+				return ERROR_SUCCESS;
+			}
+			if (a_index != 0) {
+				return ERROR_DEVICE_NOT_CONNECTED;
+			}
+			*a_caps = {};
+			a_caps->Type = XINPUT_DEVTYPE_GAMEPAD;
+			a_caps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
+			a_caps->Gamepad.wButtons = 0xF3FF;
+			a_caps->Gamepad.bLeftTrigger = a_caps->Gamepad.bRightTrigger = 0xFF;
+			a_caps->Gamepad.sThumbLX = a_caps->Gamepad.sThumbLY = a_caps->Gamepad.sThumbRX = a_caps->Gamepad.sThumbRY = -1;
+			a_caps->Vibration.wLeftMotorSpeed = a_caps->Vibration.wRightMotorSpeed = 0xFFFF;
+			return ERROR_SUCCESS;
+		}
+
 		bool Detour(void* a_target, void* a_destination)
 		{
 			// jmp qword ptr [rip+0]; <address>
@@ -339,11 +369,19 @@ namespace LocalCoop
 		if (const auto system = LoadLibraryW(L"xinput1_4.dll")) {
 			realGetState = reinterpret_cast<GetStateFn>(GetProcAddress(system, "XInputGetState"));
 			realSetState = reinterpret_cast<SetStateFn>(GetProcAddress(system, "XInputSetState"));
+			realGetCaps = reinterpret_cast<GetCapsFn>(GetProcAddress(system, "XInputGetCapabilities"));
 		}
 
 		const auto game = LoadLibraryW(L"XINPUT1_3.dll");
 		const auto getState = game ? GetProcAddress(game, "XInputGetState") : nullptr;
 		const auto setState = game ? GetProcAddress(game, "XInputSetState") : nullptr;
+		// Ordinal 100 is the unnamed XInputGetStateEx (same layout, plus the guide button) some builds call.
+		if (const auto getCaps = game ? GetProcAddress(game, "XInputGetCapabilities") : nullptr) {
+			Detour(getCaps, &GetCapabilities);
+		}
+		if (const auto getStateEx = game ? GetProcAddress(game, reinterpret_cast<LPCSTR>(100)) : nullptr) {
+			Detour(getStateEx, &GetState);
+		}
 		if (!getState || !setState || !Detour(getState, &GetState) || !Detour(setState, &SetState)) {
 			REX::ERROR("LocalCoop: could not take over XINPUT1_3.dll; controller routing is off");
 			return;
@@ -368,8 +406,8 @@ namespace LocalCoop
 			const auto now = Clock::now();
 			XINPUT_STATE real{};
 			const bool   xbox = realGetState && realGetState(0, &real) == ERROR_SUCCESS;
-			return std::format("player {} pad {} polls {} virtual {} xbox {} hid {} ({}) lx {} ly {} rx {} ry {} buttons {:04X}",
-				Player(), allowPad ? "on" : "blocked", polls.load(), now < virtualUntil, xbox,
+			return std::format("player {} pad {} polls {} caps {} virtual {} xbox {} hid {} ({}) lx {} ly {} rx {} ry {} buttons {:04X}",
+				Player(), allowPad ? "on" : "blocked", polls.load(), capsPolls.load(), now < virtualUntil, xbox,
 				hidSeen != Clock::time_point{} && now - hidSeen < 5s, hidName.empty() ? "none" : hidName,
 				hidPad.sThumbLX, hidPad.sThumbLY, hidPad.sThumbRX, hidPad.sThumbRY, hidPad.wButtons);
 		}

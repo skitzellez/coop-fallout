@@ -1,5 +1,7 @@
 #include "net/Identity.h"
 
+#include "local/LocalCoop.h"
+
 #include <ShlObj.h>
 
 #include <random>
@@ -19,7 +21,8 @@ namespace Identity
 			}
 			std::filesystem::path path{ docs };
 			CoTaskMemFree(docs);
-			return path / "My Games" / "Fallout4" / "F4SE" / "F4Multiplayer_player.id";
+			// Several copies of the game on one PC are different players.
+			return path / "My Games" / "Fallout4" / "F4SE" / std::format("F4Multiplayer{}_player.id", LocalCoop::Suffix());
 		}
 
 		std::uint64_t Load()

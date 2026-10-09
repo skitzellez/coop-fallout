@@ -139,6 +139,8 @@ namespace Config
 				settings.input = value;
 			} else if (key == "bPlayStationPads") {
 				settings.playStationPads = ParseBool(value);
+			} else if (key == "bLocalOnly") {
+				settings.localOnly = ParseBool(value);
 			} else if (key == "bFakeFocus") {
 				settings.fakeFocus = ParseBool(value);
 			} else if (key == "bDevChannel") {

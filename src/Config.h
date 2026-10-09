@@ -81,6 +81,9 @@ namespace Config
 		// Keep playing while another window is in front (the second player's copy of the game).
 		bool fakeFocus = false;
 
+		// When hosting over UDP: only games on this PC can join (no firewall prompt). Turn off for LAN.
+		bool localOnly = false;
+
 		// Developer control channel (see DevChannel.h). Off unless explicitly enabled.
 		bool          devChannel = false;
 		std::uint16_t devChannelPort = 7790;

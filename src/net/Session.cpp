@@ -1,4 +1,4 @@
-﻿#include "net/Session.h"
+#include "net/Session.h"
 
 #include "Config.h"
 #include "Protocol.h"
@@ -508,7 +508,7 @@ namespace Session
 			options.maxPlayers = settings.maxPlayers;
 			options.password = settings.password;
 			// With Steam, friends never connect over UDP, so only our own game may (no firewall prompt).
-			options.udpLoopbackOnly = steamMode;
+			options.udpLoopbackOnly = steamMode || settings.localOnly;
 			options.friendlyFire = settings.friendlyFire;
 			options.sharedStory = settings.sharedStory;
 			std::vector<std::unique_ptr<ServerTransport>> extra;
