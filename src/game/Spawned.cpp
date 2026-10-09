@@ -33,6 +33,8 @@ namespace Spawned
 			bool                 unusable = false;  // its base isn't an NPC in our game
 			bool                 finished = false;  // its copy died and was left as an ordinary corpse
 			RE::ObjectRefHandle  handle;            // our copy
+			Clock::time_point    outfitAt{};
+			bool                 outfitted = true;  // false: the copy still wears what the game gave it
 		};
 
 		std::mutex                                       lock;  // the two ID maps (read from event sinks)
@@ -218,7 +220,8 @@ namespace Spawned
 			}
 			a_entry.formId = actor->GetFormID();
 			a_entry.handle = handle;
-			Outfit(actor, a_entry.spawn.items);
+			a_entry.outfitAt = Clock::now() + 1500ms;  // once the game has finished setting it up (see KeepTheirs)
+			a_entry.outfitted = false;
 			Map(a_netId, a_entry.formId);
 			++copiesMade;
 			REX::INFO("Spawned: {:08X} (base {:08X}, player {}) is {:08X} here", a_netId, a_entry.spawn.base, Protocol::SpawnedIdCreator(a_netId), a_entry.formId);
@@ -271,6 +274,14 @@ namespace Spawned
 				const float distance = player->data.location.GetDistance({ entry.spawn.x, entry.spawn.y, entry.spawn.z });
 				if (entry.formId != 0) {
 					const auto actor = CopyOf(entry);
+					// Changing what a brand-new actor carries while the game is still loading it, and
+					// saving right then, crashed the game: wait until it is fully there.
+					if (actor && !entry.outfitted && a_now >= entry.outfitAt && actor->Get3D() && a_now >= holdUntil) {
+						entry.outfitted = true;
+						if (!actor->IsDead(false)) {
+							Outfit(actor, entry.spawn.items);
+						}
+					}
 					if (!actor) {
 						Unmap(id);  // the game removed it
 						entry.formId = 0;
@@ -429,6 +440,7 @@ namespace Spawned
 	void OnBeforeSaveOrLoad()
 	{
 		inSave.clear();
+		holdUntil = Clock::now() + HOLD_AFTER_SAVE;  // nothing is created or re-dressed around a save
 		for (const auto& [id, entry] : theirs) {
 			const auto actor = CopyOf(entry);
 			if (actor && !actor->IsDead(false)) {

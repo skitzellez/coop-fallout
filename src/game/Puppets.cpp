@@ -423,7 +423,7 @@ namespace Puppets
 		return it != puppets.end() && it->second.kind == Kind::kPlayer && it->second.formId == a_actor->GetFormID();
 	}
 
-	void ReleaseNpc(RE::Actor* a_actor)
+	void ReleaseNpc(RE::Actor* a_actor, bool a_pickPackage)
 	{
 		std::uint32_t originalFlags = 0;
 		float         damageRemoved = 0.0f;
@@ -442,7 +442,9 @@ namespace Puppets
 		// Clear only what we set; a script may have blocked the NPC on purpose.
 		a_actor->boolFlags.reset(static_cast<RE::Actor::BOOL_FLAGS>(SUPPRESSED_BEHAVIOR & ~originalFlags));
 		// Drop the do-nothing package and pick the NPC's own again.
-		RE::Console::ExecuteCommand(std::format("{:08X}.evp", a_actor->GetFormID()).c_str());
+		if (a_pickPackage) {
+			RE::Console::ExecuteCommand(std::format("{:08X}.evp", a_actor->GetFormID()).c_str());
+		}
 	}
 
 	std::string Debug(std::string_view a_args)

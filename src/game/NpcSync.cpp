@@ -149,13 +149,13 @@ namespace NpcSync
 			return { 0, cell->worldSpace ? cell->worldSpace->GetFormID() : 0 };
 		}
 
-		void StopMirroring(std::uint32_t a_id, Mirror& a_mirror)
+		void StopMirroring(std::uint32_t a_id, Mirror& a_mirror, bool a_pickPackage = true)
 		{
 			if (!a_mirror.registered) {
 				return;
 			}
 			if (Spawned::Find<RE::Actor>(a_id) == a_mirror.registered) {
-				Puppets::ReleaseNpc(a_mirror.registered);
+				Puppets::ReleaseNpc(a_mirror.registered, a_pickPackage);
 			} else {
 				Puppets::Unregister(a_mirror.registered);  // the actor is gone; just forget it
 			}
@@ -737,7 +737,7 @@ namespace NpcSync
 	void ReleaseMirrors()
 	{
 		for (auto& [id, mirror] : mirrors) {
-			StopMirroring(id, mirror);
+			StopMirroring(id, mirror, false);
 		}
 		mirrors.clear();
 	}

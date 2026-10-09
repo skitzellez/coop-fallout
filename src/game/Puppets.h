@@ -30,7 +30,9 @@ namespace Puppets
 	[[nodiscard]] bool IsPuppet(const RE::Actor* a_actor);
 
 	// Unregisters a mirrored NPC and gives it back to its own AI.
-	void ReleaseNpc(RE::Actor* a_actor);
+	// a_pickPackage = false: only stops driving it (before a save, when it is registered again
+	// right after; telling a just-created actor to pick a package then has closed the game).
+	void ReleaseNpc(RE::Actor* a_actor, bool a_pickPackage = true);
 
 	// The puppet's equipment changed: draw the weapon again once it is in place. (Drawing before
 	// the weapon arrives leaves the actor flagged as drawn but empty-handed, and then it can't
