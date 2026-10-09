@@ -36,6 +36,10 @@ namespace WorldSync
 			std::uint32_t attacker;  // the NPC that hit them (0 when byPlayer)
 		};
 		std::vector<StandInHit> standInHits;
+		std::vector<std::uint32_t> flinchInbox;  // stand-ins that were just hit here
+		std::atomic<bool>          playerWasHit{ false };  // something in this world hit our own player
+		std::uint32_t              flinches = 0;
+		std::unordered_map<std::uint32_t, std::chrono::steady_clock::time_point> lastFlinch;
 		std::atomic<bool>       friendlyFire{ false };
 
 		struct Activation
@@ -218,6 +222,16 @@ namespace WorldSync
 				const bool byPlayer = cause->IsPlayerRef();
 				const auto attacker = byPlayer ? 0 : cause->GetFormID();
 				const auto victim = target->As<RE::Actor>();
+				if (target->IsPlayerRef() && !byPlayer) {
+					playerWasHit = true;
+				}
+				// A stand-in that takes a hit flinches: the player it stands for is being hurt.
+				if (victim && Puppets::IsPuppet(victim) && !byPlayer) {
+					std::scoped_lock l{ inboxLock };
+					if (flinchInbox.size() < 16) {
+						flinchInbox.push_back(victim->GetFormID());
+					}
+				}
 				// An NPC another game runs only plays its attacks here; that game reports its hits.
 				if (victim && Puppets::IsPuppet(victim) && (byPlayer || (IsShareableRef(attacker) && NpcSync::RunsLocally(attacker)))) {
 					if ((!byPlayer || friendlyFire) && a_event.usesHitData) {
@@ -642,6 +656,11 @@ namespace WorldSync
 			a_state.refStates.size(), a_state.questStages.size());
 	}
 
+	bool TakePlayerHit()
+	{
+		return playerWasHit.exchange(false);
+	}
+
 	void ApplyRemoteHealth(std::uint32_t a_refId, float a_health)
 	{
 		if (!IsShareableRef(a_refId) || dead.contains(a_refId)) {
@@ -690,8 +709,10 @@ namespace WorldSync
 		std::vector<std::uint32_t> newPickups;
 		std::vector<StandInHit> newStandInHits;
 		std::vector<Activation>    newActivations;
+		std::vector<std::uint32_t> newFlinches;
 		{
 			std::scoped_lock l{ inboxLock };
+			newFlinches.swap(flinchInbox);
 			newDeaths.swap(deathInbox);
 			killedByUs.swap(killInbox);
 			killInbox.clear();
@@ -703,6 +724,23 @@ namespace WorldSync
 				outgoing.push_back(std::move(packet));
 			}
 			lootInbox.clear();
+		}
+
+		for (const auto id : newFlinches) {
+			static const RE::BSFixedString flinch{ "hitFlinchStart" };
+			const auto                     time = std::chrono::steady_clock::now();
+			auto&                          last = lastFlinch[id];
+			const auto                     actor = RE::TESForm::GetFormByID<RE::Actor>(id);
+			if (actor && actor->Get3D() && time - last > 600ms) {
+				last = time;
+				// The light flinch is refused in some stances (aiming, mid-step); the fuller hit
+				// reaction is accepted in more of them.
+				static const RE::BSFixedString reaction{ "hitReactionStart" };
+				const auto                     graph = static_cast<RE::IAnimationGraphManagerHolder*>(actor);
+				if (graph->NotifyAnimationGraphImpl(flinch) || graph->NotifyAnimationGraphImpl(reaction)) {
+					++flinches;
+				}
+			}
 		}
 
 		// Deaths we caused because someone else reported them are already known and don't go back out.

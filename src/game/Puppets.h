@@ -42,6 +42,7 @@ namespace Puppets
 
 	// Debugging: what every puppet is being driven with.
 	[[nodiscard]] std::string Describe();
+	std::string               Debug(std::string_view a_args);
 
 	// Periodic maintenance; call once per frame from the main thread.
 	void Tick();

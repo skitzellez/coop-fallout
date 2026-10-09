@@ -21,6 +21,9 @@ namespace WeaponFire
 	// Plays a firing animation on a stand-in or mirrored NPC (if its weapon is out).
 	void PlayShot(RE::Actor* a_actor);
 
+	// Removes the muzzle flash lights that are still lit (before saving or loading).
+	void RemoveFlashes();
+
 	[[nodiscard]] std::string Describe();
 }
 

@@ -139,6 +139,94 @@ namespace WeaponFire
 		}
 	}
 
+	namespace
+	{
+		// A replayed shot launches nothing, so the game shows no muzzle flash. The projectile the
+		// weapon would have fired names the light of its flash: that light is put at the muzzle for
+		// as long as the real flash lasts.
+		using Clock = std::chrono::steady_clock;
+		struct Flash
+		{
+			RE::ObjectRefHandle ref;
+			Clock::time_point   until;
+		};
+		std::vector<Flash>    flashes;
+		constexpr std::size_t MAX_FLASHES = 8;
+		std::uint32_t         flashed = 0;
+
+		RE::BGSProjectile* FiredProjectile(RE::Actor* a_actor)
+		{
+			const auto process = a_actor->currentProcess;
+			const auto middle = process ? process->middleHigh : nullptr;
+			if (!middle) {
+				return nullptr;
+			}
+			RE::BSAutoLock l{ middle->equippedItemsLock };
+			for (const auto& equipped : middle->equippedItems) {
+				if (!equipped.item.object || !equipped.item.object->Is(RE::ENUM_FORM_ID::kWEAP)) {
+					continue;
+				}
+				const auto weapon = static_cast<RE::TESObjectWEAP*>(equipped.item.object);
+				const auto instance = static_cast<RE::TESObjectWEAP::InstanceData*>(equipped.item.instanceData.get());
+				const auto ammo = instance ? instance->ammo : weapon->weaponData.ammo;
+				if (const auto projectile = RE::TESObjectWEAP::GetProjectile(weapon, ammo, instance)) {
+					return projectile;
+				}
+			}
+			return nullptr;
+		}
+
+		void ExpireFlashes(bool a_all)
+		{
+			const auto now = Clock::now();
+			std::erase_if(flashes, [&](const Flash& a_flash) {
+				if (!a_all && now < a_flash.until) {
+					return false;
+				}
+				if (const auto ref = a_flash.ref.get()) {
+					ref->Disable();
+					ref->SetDelete(true);
+				}
+				return true;
+			});
+		}
+
+		void ShowMuzzleFlash(RE::Actor* a_actor)
+		{
+			const auto projectile = FiredProjectile(a_actor);
+			const auto light = projectile ? projectile->data.muzzleFlashLight : nullptr;
+			const auto cell = a_actor->GetParentCell();
+			const auto handler = RE::TESDataHandler::GetSingleton();
+			if (!light || !cell || !handler || flashes.size() >= MAX_FLASHES) {
+				return;
+			}
+			// About where a held gun's muzzle is: chest height, an arm's length ahead.
+			const float heading = a_actor->data.angle.z;
+			RE::NEW_REFR_DATA data;
+			data.location = a_actor->data.location;
+			data.location.x += std::sin(heading) * 60.0f;
+			data.location.y += std::cos(heading) * 60.0f;
+			data.location.z += 105.0f;
+			data.direction = { 0.0f, 0.0f, heading };
+			data.object = light;
+			data.interior = cell->IsInterior() ? cell : nullptr;
+			data.world = cell->IsInterior() ? nullptr : cell->worldSpace;
+			data.clearStillLoadingFlag = true;
+			const auto handle = handler->CreateReferenceAtLocation(data);
+			if (!handle.get()) {
+				return;
+			}
+			const float seconds = std::clamp(projectile->data.muzzleFlashDuration, 0.06f, 0.15f);
+			flashes.push_back({ handle, Clock::now() + std::chrono::milliseconds{ static_cast<int>(seconds * 1000.0f) } });
+			++flashed;
+		}
+	}
+
+	void RemoveFlashes()
+	{
+		ExpireFlashes(true);
+	}
+
 	void PlayShot(RE::Actor* a_actor)
 	{
 		static const RE::BSFixedString attackStart{ "attackStart" };
@@ -150,6 +238,7 @@ namespace WeaponFire
 			if (PlaySound(a_actor, FireSound(a_actor))) {
 				++sounded;
 			}
+			ShowMuzzleFlash(a_actor);
 		}
 	}
 
@@ -168,12 +257,13 @@ namespace WeaponFire
 
 	std::uint32_t TakeShots()
 	{
+		ExpireFlashes(false);  // called every frame
 		return pending.exchange(0);
 	}
 
 	std::string Describe()
 	{
-		return std::format("shots={} replayed={}/{} sounded={}", total.load(), played, replayed, sounded);
+		return std::format("shots={} replayed={}/{} sounded={} flashes={}", total.load(), played, replayed, sounded, flashed);
 	}
 
 	std::string LogAnimationEvents(bool a_start)

@@ -121,7 +121,7 @@ namespace Attacks
 		// changes, combat idles, the blend controls of the walk cycle, reloading, staggering.
 		// Without these a copy's animation graph drifts away from the real actor's and then refuses
 		// to start walking: it slides.
-		static constexpr std::array PREFIXES{ "turn"sv, "walk"sv, "run"sv, "sprint"sv, "sneak"sv, "dyn_"sv, "cyclic"sv, "reload"sv, "stagger"sv };
+		static constexpr std::array PREFIXES{ "turn"sv, "walk"sv, "run"sv, "sprint"sv, "sneak"sv, "dyn_"sv, "cyclic"sv, "reload"sv, "stagger"sv, "hitflinch"sv, "hitreaction"sv };
 		return std::ranges::any_of(PREFIXES, [&](std::string_view a_prefix) { return name.starts_with(a_prefix); });
 	}
 
@@ -162,7 +162,14 @@ namespace Attacks
 		if (!a_actor || a_actor->IsDead(false) || !a_actor->Get3D() || !IsSharedTrigger(a_trigger)) {
 			return;
 		}
-		if (static_cast<RE::IAnimationGraphManagerHolder*>(a_actor)->NotifyAnimationGraphImpl(RE::BSFixedString{ a_trigger.c_str() })) {
+		const auto graph = static_cast<RE::IAnimationGraphManagerHolder*>(a_actor);
+		bool       ok = graph->NotifyAnimationGraphImpl(RE::BSFixedString{ a_trigger.c_str() });
+		if (!ok && a_trigger == "hitFlinchStart") {
+			// The light flinch is refused in some stances; the fuller hit reaction is accepted in more.
+			static const RE::BSFixedString reaction{ "hitReactionStart" };
+			ok = graph->NotifyAnimationGraphImpl(reaction);
+		}
+		if (ok) {
 			++played;
 			lastPlayed = a_trigger;
 		}

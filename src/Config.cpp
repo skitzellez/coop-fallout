@@ -51,6 +51,19 @@ namespace Config
 		if (LocalCoop::Player() > 0) {
 			LoadFile(std::format("Data/F4SE/Plugins/F4Multiplayer.p{}.ini", LocalCoop::Player()));
 		}
+		// How this session is played, on top of that: F4MP_MODE=lan loads F4Multiplayer.lan.ini (one
+		// game per PC over the network instead of two copies on one screen), and F4MP_SERVER names
+		// the host to join.
+		if (const auto mode = LocalCoop::Env("F4MP_MODE"); !mode.empty() && std::ranges::all_of(mode, [](unsigned char c) { return std::isalnum(c); })) {
+			LoadFile(std::format("Data/F4SE/Plugins/F4Multiplayer.{}.ini", mode));
+		}
+		if (const auto host = LocalCoop::Env("F4MP_HOST"); !host.empty()) {
+			settings.host = host == "1";
+		}
+		if (const auto server = LocalCoop::Env("F4MP_SERVER"); !server.empty()) {
+			settings.serverAddress = server;
+			REX::INFO("Config: joining {} (from the launcher)", server);
+		}
 	}
 
 	namespace

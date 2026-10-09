@@ -33,7 +33,16 @@ namespace Puppets
 			std::uint32_t                         startsAccepted = 0;
 			std::uint32_t                         stops = 0;
 			std::chrono::steady_clock::time_point nextMoveCheck{};  // when the walk state is next re-asserted
+			float                                 shownHeading = 0.0f;  // where a stand-in is turned to right now
+			bool                                  hasShownHeading = false;
 		};
+
+		// Debugging knobs for how the travel direction is fed to the graph (dev command "pupdbg").
+		std::atomic<bool>  debugSigned{ false };  // fold 0..1 into -0.5..0.5 first
+		std::atomic<float> debugScale{ 1.0f };
+		std::atomic<int>   debugExtra{ 0 };  // bit 0: Speed*Sampled/Smoothed, bit 1: DirectionDegrees, bit 2: DirectionSmoothed
+		std::atomic<bool>  lastSpeedOk{ false };
+		std::atomic<bool>  lastDirectionOk{ false };
 
 		std::mutex                                    lock;
 		std::unordered_map<const RE::Actor*, Puppet> puppets;
@@ -106,7 +115,7 @@ namespace Puppets
 		// With AI off nothing feeds the animation graph, so we do: Speed/Direction every frame,
 		// moveStart/moveStop when the remote player starts or stops, and jump events when they
 		// leave or reach the ground.
-		void DriveAnimation(RE::Actor* a_actor, const Puppet& a_puppet)
+		void DriveAnimation(RE::Actor* a_actor, const Puppet& a_puppet, bool a_facingTravel)
 		{
 			static const RE::BSFixedString speedVar{ "Speed" };
 			static const RE::BSFixedString directionVar{ "Direction" };
@@ -156,8 +165,30 @@ namespace Puppets
 				graph->NotifyAnimationGraphImpl(jumpLand);
 			}
 
-			graph->SetGraphVariableFloat(speedVar, motion.speed < MOVE_STOP ? 0.0f : motion.speed);
-			graph->SetGraphVariableFloat(directionVar, motion.direction);
+			float direction = a_facingTravel ? 0.0f : motion.direction;
+			if (debugSigned && direction > 0.5f) {
+				direction -= 1.0f;
+			}
+			lastSpeedOk = graph->SetGraphVariableFloat(speedVar, motion.speed < MOVE_STOP ? 0.0f : motion.speed);
+			lastDirectionOk = graph->SetGraphVariableFloat(directionVar, direction * debugScale);
+			if (const int extra = debugExtra; extra != 0) {
+				static const RE::BSFixedString speedSampled{ "SpeedSampled" };
+				static const RE::BSFixedString speedSmoothed{ "SpeedSmoothed" };
+				static const RE::BSFixedString directionDegrees{ "DirectionDegrees" };
+				static const RE::BSFixedString directionSmoothed{ "DirectionSmoothed" };
+				const float speed = motion.speed < MOVE_STOP ? 0.0f : motion.speed;
+				const float signedTurn = motion.direction > 0.5f ? motion.direction - 1.0f : motion.direction;
+				if (extra & 1) {
+					graph->SetGraphVariableFloat(speedSampled, speed);
+					graph->SetGraphVariableFloat(speedSmoothed, speed);
+				}
+				if (extra & 2) {
+					graph->SetGraphVariableFloat(directionDegrees, signedTurn * 360.0f);
+				}
+				if (extra & 4) {
+					graph->SetGraphVariableFloat(directionSmoothed, direction * debugScale);
+				}
+			}
 
 			if (moving != a_puppet.moving || motion.flags != a_puppet.appliedFlags) {
 				std::scoped_lock l{ lock };
@@ -200,9 +231,29 @@ namespace Puppets
 			}
 			if (puppet->hasTarget) {
 				a_this->SetPosition(puppet->target.position, true);
-				a_this->SetHeading(puppet->target.heading);
+				// With the weapon away the game has no side-step or back-pedal animation: a character
+				// turns to face where it runs (only the camera keeps looking ahead). A stand-in kept
+				// on the player's view direction would glide sideways with its legs running forward.
+				constexpr float TWO_PI = 2.0f * std::numbers::pi_v<float>;
+				const bool      facingTravel = puppet->kind == Kind::kPlayer && !(puppet->target.flags & Protocol::kWeaponDrawn) &&
+				                               puppet->target.speed > MOVE_START;
+				float           heading = puppet->target.heading + (facingTravel ? puppet->target.direction * TWO_PI : 0.0f);
+				if (puppet->kind == Kind::kPlayer) {
+					// Turn there quickly instead of snapping.
+					float       shown = puppet->hasShownHeading ? puppet->shownHeading : heading;
+					const float turn = std::remainder(heading - shown, TWO_PI);
+					const float step = 10.0f * std::clamp(a_delta, 0.0f, 0.1f);
+					shown += std::clamp(turn, -step, step);
+					heading = shown;
+					std::scoped_lock l{ lock };
+					if (const auto it = puppets.find(a_this); it != puppets.end()) {
+						it->second.shownHeading = shown;
+						it->second.hasShownHeading = true;
+					}
+				}
+				a_this->SetHeading(heading);
 				static_cast<RE::ActorState&>(*a_this).moveMode = puppet->target.moveMode;
-				DriveAnimation(a_this, *puppet);
+				DriveAnimation(a_this, *puppet, facingTravel);
 				MatchWeaponDrawn(a_this, *puppet);
 			}
 			a_this->UpdateNoAI(a_delta);
@@ -358,6 +409,23 @@ namespace Puppets
 		a_actor->boolFlags.reset(static_cast<RE::Actor::BOOL_FLAGS>(SUPPRESSED_BEHAVIOR & ~originalFlags));
 		// Drop the do-nothing package and pick the NPC's own again.
 		RE::Console::ExecuteCommand(std::format("{:08X}.evp", a_actor->GetFormID()).c_str());
+	}
+
+	std::string Debug(std::string_view a_args)
+	{
+		std::istringstream in{ std::string{ a_args } };
+		std::string        mode;
+		float              scale = 1.0f;
+		if (in >> mode >> scale) {
+			debugSigned = mode == "signed";
+			debugScale = scale;
+			int extra = 0;
+			if (in >> extra) {
+				debugExtra = extra;
+			}
+		}
+		return std::format("direction: {} x{} | last SetGraphVariableFloat: Speed={} Direction={}", debugSigned ? "signed" : "unsigned",
+			debugScale.load(), lastSpeedOk.load(), lastDirectionOk.load());
 	}
 
 	std::string Describe()

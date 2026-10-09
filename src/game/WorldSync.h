@@ -21,6 +21,9 @@ namespace WorldSync
 
 	void ApplyRemoteDeath(std::uint32_t a_refId);
 	void ApplyWorldState(const Protocol::WorldState& a_state);
+	// Something in this world hit our own player since the last call (for the flinch others see).
+	[[nodiscard]] bool TakePlayerHit();
+
 	void ApplyRemoteHealth(std::uint32_t a_refId, float a_health);
 	void ApplyContainerChange(const Protocol::IndexedContainerChange& a_change);
 	void ApplyRemotePickup(std::uint32_t a_refId);

@@ -609,6 +609,14 @@ namespace Session
 				}
 			}
 		}
+		// We were hit here: the others see our stand-in flinch.
+		if (WorldSync::TakePlayerHit() && welcomed && !Story::InOpening()) {
+			static Clock::time_point lastFlinch{};
+			if (now - lastFlinch > 600ms) {
+				lastFlinch = now;
+				client->Send(Protocol::Encode(Protocol::Attack{ 0, 0, "hitFlinchStart" }, Protocol::MessageType::kReportAttack), false);
+			}
+		}
 		// Melee and creature attacks: ours and those of NPCs we run.
 		for (const auto& attack : Attacks::Take()) {
 			if (welcomed && !Story::InOpening() && (attack.refId == 0 || NpcSync::RunsLocally(attack.refId))) {
@@ -701,7 +709,7 @@ namespace Session
 
 	void OnBeforeSaveOrLoad()
 	{
-		RemotePlayers::DespawnAll();
+		RemotePlayers::DespawnAll(); WeaponFire::RemoveFlashes();
 		NpcSync::ReleaseMirrors();
 		Downed::OnBeforeSave();
 	}

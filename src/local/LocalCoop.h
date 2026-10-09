@@ -12,6 +12,9 @@ namespace LocalCoop
 	// "" for an ordinary game, "_p2" for player 2: appended to per-copy file names.
 	std::string Suffix();
 
+	// An environment variable set by the launcher ("" when it is not set).
+	[[nodiscard]] std::string Env(const char* a_name);
+
 	// Installs the controller routing. Call once, after the settings are loaded.
 	void Install();
 

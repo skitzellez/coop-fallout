@@ -379,6 +379,13 @@ namespace LocalCoop
 		return player;
 	}
 
+	std::string Env(const char* a_name)
+	{
+		char       value[128]{};
+		const auto length = GetEnvironmentVariableA(a_name, value, sizeof(value));
+		return (length > 0 && length < sizeof(value)) ? std::string{ value, length } : std::string{};
+	}
+
 	std::string Suffix()
 	{
 		return Player() > 0 ? std::format("_p{}", Player()) : std::string{};
