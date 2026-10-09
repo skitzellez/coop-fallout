@@ -29,6 +29,10 @@ namespace Puppets
 			std::chrono::steady_clock::time_point nextDrawAttempt{};
 			bool                                  redraw = false;  // holster (if drawn) and draw again
 			float                                 damageRemoved = 0.0f;  // attack damage multiplier taken away while a puppet
+			std::uint32_t                         startsTried = 0;     // moveStart sent / accepted, moveStop sent
+			std::uint32_t                         startsAccepted = 0;
+			std::uint32_t                         stops = 0;
+			std::chrono::steady_clock::time_point nextMoveCheck{};  // when the walk state is next re-asserted
 		};
 
 		std::mutex                                    lock;
@@ -115,12 +119,33 @@ namespace Puppets
 			const auto  graph = static_cast<RE::IAnimationGraphManagerHolder*>(a_actor);
 			const auto& motion = a_puppet.target;
 
-			bool moving = a_puppet.moving;
-			if (!moving && motion.speed > MOVE_START) {
-				moving = graph->NotifyAnimationGraphImpl(moveStart);
-			} else if (moving && motion.speed < MOVE_STOP) {
-				graph->NotifyAnimationGraphImpl(moveStop);
+			// Our idea of whether the graph is in its walk state can be wrong: an attack, a hit or a
+			// stance change takes the graph out of it (or a passed-on trigger puts it in) without us
+			// noticing. So the state is re-asserted a few times a second; the graph refuses a
+			// trigger for the state it is already in.
+			const auto    now = std::chrono::steady_clock::now();
+			const bool    recheck = now >= a_puppet.nextMoveCheck;
+			bool          moving = a_puppet.moving;
+			std::uint32_t tried = 0, accepted = 0, stopped = 0;
+			if (motion.speed > MOVE_START && (!moving || recheck)) {
+				const bool ok = graph->NotifyAnimationGraphImpl(moveStart);
+				tried = 1;
+				accepted = ok ? 1 : 0;
+				moving = moving || ok;
+			} else if (motion.speed < MOVE_STOP && (moving || recheck)) {
+				stopped = graph->NotifyAnimationGraphImpl(moveStop) ? 1 : 0;
 				moving = false;
+			}
+			if (tried || stopped || recheck) {
+				std::scoped_lock l{ lock };
+				if (const auto it = puppets.find(a_actor); it != puppets.end()) {
+					it->second.startsTried += tried;
+					it->second.startsAccepted += accepted;
+					it->second.stops += stopped;
+					if (recheck) {
+						it->second.nextMoveCheck = now + 250ms;
+					}
+				}
 			}
 
 			const bool inAir = (motion.flags & Protocol::kInAir) != 0;
@@ -131,7 +156,7 @@ namespace Puppets
 				graph->NotifyAnimationGraphImpl(jumpLand);
 			}
 
-			graph->SetGraphVariableFloat(speedVar, moving ? motion.speed : 0.0f);
+			graph->SetGraphVariableFloat(speedVar, motion.speed < MOVE_STOP ? 0.0f : motion.speed);
 			graph->SetGraphVariableFloat(directionVar, motion.direction);
 
 			if (moving != a_puppet.moving || motion.flags != a_puppet.appliedFlags) {
@@ -333,6 +358,21 @@ namespace Puppets
 		a_actor->boolFlags.reset(static_cast<RE::Actor::BOOL_FLAGS>(SUPPRESSED_BEHAVIOR & ~originalFlags));
 		// Drop the do-nothing package and pick the NPC's own again.
 		RE::Console::ExecuteCommand(std::format("{:08X}.evp", a_actor->GetFormID()).c_str());
+	}
+
+	std::string Describe()
+	{
+		std::scoped_lock l{ lock };
+		std::string      out = std::format("puppets={}", puppets.size());
+		for (const auto& [actor, puppet] : puppets) {
+			if (puppet.kind != Kind::kPlayer && puppet.startsTried == 0 && !(puppet.hasTarget && puppet.target.speed > MOVE_START)) {
+				continue;  // an NPC that has not moved
+			}
+			out += std::format(" [{:08X} moving={} speed={:.0f} dir={:.2f} moveMode={:04X} flags={:02X} moveStart={}/{} moveStop={}]",
+				puppet.formId, puppet.moving, puppet.target.speed, puppet.target.direction, puppet.target.moveMode, puppet.target.flags,
+				puppet.startsAccepted, puppet.startsTried, puppet.stops);
+		}
+		return out;
 	}
 
 	void RedrawWeapon(RE::Actor* a_actor)

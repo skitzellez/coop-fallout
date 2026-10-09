@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // Puppets are actors driven entirely by us: remote players' stand-ins, and NPCs whose AI runs in
 // another player's game. Their AI update is replaced with the engine's no-AI update, and their
@@ -39,6 +39,9 @@ namespace Puppets
 
 	// Sets the puppet's target motion; applied on the actor's next update.
 	void SetTarget(RE::Actor* a_actor, const Motion& a_motion);
+
+	// Debugging: what every puppet is being driven with.
+	[[nodiscard]] std::string Describe();
 
 	// Periodic maintenance; call once per frame from the main thread.
 	void Tick();

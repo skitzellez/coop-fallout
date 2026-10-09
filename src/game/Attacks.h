@@ -28,5 +28,15 @@ namespace Attacks
 	// Whether a graph event name starts a melee or creature attack.
 	[[nodiscard]] bool IsAttackTrigger(std::string_view a_name);
 
+	// ... or is one of the movement and stance triggers that are passed on the same way.
+	[[nodiscard]] bool IsSharedTrigger(std::string_view a_name);
+
 	std::string Describe();
+
+	// Debugging: every animation trigger the game sent the player's graph since the last call
+	// ("name" accepted, "(name)" refused).
+	std::string TakePlayerTriggers();
+
+	// Debugging: also log the triggers sent to this actor (0 = the player only).
+	void WatchTriggers(std::uint32_t a_refId);
 }

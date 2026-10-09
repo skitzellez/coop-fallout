@@ -1326,6 +1326,8 @@ namespace DevCommands
 			Entry{ "remove", Remove },
 			Entry{ "pad", LocalCoop::PadCommand },
 			Entry{ "attacks", AttacksCommand },
+			Entry{ "puppets", [](std::string_view) { return Puppets::Describe(); } },
+			Entry{ "triggers", [](std::string_view a_args) { if (!a_args.empty()) { Attacks::WatchTriggers(static_cast<std::uint32_t>(std::strtoul(std::string{ a_args }.c_str(), nullptr, 16))); } return Attacks::TakePlayerTriggers(); } },
 		};
 	}
 

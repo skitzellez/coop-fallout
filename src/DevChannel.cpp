@@ -98,6 +98,15 @@ namespace DevChannel
 			if (cmd == "ping") {
 				return "pong";
 			}
+			// Answered right here, without the game's main thread: a liveness check must not wait
+			// on (or disturb) a game that is still starting up, and the controller state is
+			// behind its own lock.
+			if (cmd == "alive") {
+				return std::to_string(LocalCoop::Heartbeat());
+			}
+			if (cmd == "pad") {
+				return LocalCoop::PadCommand(args);
+			}
 			if (cmd == "help") {
 				return DevCommands::Help();
 			}

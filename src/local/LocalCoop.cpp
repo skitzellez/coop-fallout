@@ -460,6 +460,11 @@ namespace LocalCoop
 		REX::INFO("LocalCoop: saves go to {}", folder);
 	}
 
+	std::uint64_t Heartbeat()
+	{
+		return polls.load() + capsPolls.load();
+	}
+
 	std::string PadCommand(std::string_view a_args)
 	{
 		std::scoped_lock lock{ padLock };

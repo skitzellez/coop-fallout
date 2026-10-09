@@ -33,10 +33,19 @@ namespace Attacks
 			}
 		}
 
+		std::mutex               triggerLock;
+		std::vector<std::string> playerTriggers;
+
 		bool OnPlayerNotify(RE::IAnimationGraphManagerHolder* a_this, const RE::BSFixedString& a_event)
 		{
 			const bool accepted = originalPlayerNotify(a_this, a_event);
-			if (accepted && a_event.c_str() && IsAttackTrigger(a_event.c_str())) {
+			if (a_event.c_str()) {
+				std::scoped_lock l{ triggerLock };
+				if (playerTriggers.size() < 300) {
+					playerTriggers.push_back(accepted ? std::string{ a_event.c_str() } : std::format("({})", a_event.c_str()));
+				}
+			}
+			if (accepted && a_event.c_str() && IsSharedTrigger(a_event.c_str())) {
 				Record(0, a_event.c_str());
 			}
 			return accepted;
@@ -44,10 +53,19 @@ namespace Attacks
 
 		// NPCs, stand-ins and mirrored NPCs share one class; only NPCs from a plugin file can be
 		// named to other players, and the session only passes on those this game runs.
+		std::atomic<std::uint32_t> watchedActor{ 0 };
+
 		bool OnActorNotify(RE::IAnimationGraphManagerHolder* a_this, const RE::BSFixedString& a_event)
 		{
 			const bool accepted = originalActorNotify(a_this, a_event);
-			if (accepted && a_event.c_str() && IsAttackTrigger(a_event.c_str())) {
+			if (const auto watched = watchedActor.load(); watched != 0 && a_event.c_str() &&
+				reinterpret_cast<RE::Actor*>(reinterpret_cast<std::uintptr_t>(a_this) - GRAPH_HOLDER_OFFSET)->GetFormID() == watched) {
+				std::scoped_lock l{ triggerLock };
+				if (playerTriggers.size() < 300) {
+					playerTriggers.push_back(accepted ? std::string{ a_event.c_str() } : std::format("({})", a_event.c_str()));
+				}
+			}
+			if (accepted && a_event.c_str() && IsSharedTrigger(a_event.c_str())) {
 				const auto actor = reinterpret_cast<RE::Actor*>(reinterpret_cast<std::uintptr_t>(a_this) - GRAPH_HOLDER_OFFSET);
 				if (const auto id = actor->GetFormID(); Protocol::IsShareableRef(id)) {
 					Record(id, a_event.c_str());
@@ -89,6 +107,24 @@ namespace Attacks
 		return true;
 	}
 
+	bool IsSharedTrigger(std::string_view a_name)
+	{
+		if (IsAttackTrigger(a_name)) {
+			return true;
+		}
+		if (a_name.size() < 4 || a_name.size() > Protocol::MAX_TRIGGER_LENGTH) {
+			return false;
+		}
+		std::string name{ a_name };
+		std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		// How an actor carries itself between attacks: turning on the spot, walk/run/sprint/sneak
+		// changes, combat idles, the blend controls of the walk cycle, reloading, staggering.
+		// Without these a copy's animation graph drifts away from the real actor's and then refuses
+		// to start walking: it slides.
+		static constexpr std::array PREFIXES{ "turn"sv, "walk"sv, "run"sv, "sprint"sv, "sneak"sv, "dyn_"sv, "cyclic"sv, "reload"sv, "stagger"sv };
+		return std::ranges::any_of(PREFIXES, [&](std::string_view a_prefix) { return name.starts_with(a_prefix); });
+	}
+
 	void Install()
 	{
 		const auto player = RE::PlayerCharacter::GetSingleton();
@@ -123,13 +159,29 @@ namespace Attacks
 	void Play(RE::Actor* a_actor, const std::string& a_trigger)
 	{
 		++received;
-		if (!a_actor || a_actor->IsDead(false) || !a_actor->Get3D() || !IsAttackTrigger(a_trigger)) {
+		if (!a_actor || a_actor->IsDead(false) || !a_actor->Get3D() || !IsSharedTrigger(a_trigger)) {
 			return;
 		}
 		if (static_cast<RE::IAnimationGraphManagerHolder*>(a_actor)->NotifyAnimationGraphImpl(RE::BSFixedString{ a_trigger.c_str() })) {
 			++played;
 			lastPlayed = a_trigger;
 		}
+	}
+
+	void WatchTriggers(std::uint32_t a_refId)
+	{
+		watchedActor = a_refId;
+	}
+
+	std::string TakePlayerTriggers()
+	{
+		std::scoped_lock l{ triggerLock };
+		std::string      out;
+		for (const auto& name : playerTriggers) {
+			out += name + " ";
+		}
+		playerTriggers.clear();
+		return out.empty() ? "none" : out;
 	}
 
 	std::string Describe()

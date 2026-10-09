@@ -18,6 +18,10 @@ namespace LocalCoop
 	// Points this copy at its own save folder. Call when the game's settings have been read.
 	void UseOwnSaveFolder();
 
+	// How many times the game has asked for the controller so far: it does every frame, so a number
+	// that stops growing means the game is stuck. Safe from any thread.
+	[[nodiscard]] std::uint64_t Heartbeat();
+
 	// Dev channel: "pad <lx> <ly> <rx> <ry> <lt> <rt> <buttons hex> [ms]" holds a made-up controller
 	// state for a while (sticks -1..1, triggers 0..1), "pad off" stops it, "pad" reports the state.
 	std::string PadCommand(std::string_view a_args);
