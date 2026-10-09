@@ -75,6 +75,9 @@ namespace Config
 		// listens to: "both" (default), "keyboard" (keyboard and mouse only) or "gamepad".
 		std::string input = "both";
 
+		// Which controllers this copy uses: "any", "xbox" (XInput only) or "playstation".
+		std::string pad = "any";
+
 		// Let PlayStation controllers (DualSense, DualShock 4) work as the game's controller.
 		bool playStationPads = false;
 

@@ -15,6 +15,9 @@ namespace LocalCoop
 	// Installs the controller routing. Call once, after the settings are loaded.
 	void Install();
 
+	// Points this copy at its own save folder. Call when the game's settings have been read.
+	void UseOwnSaveFolder();
+
 	// Dev channel: "pad <lx> <ly> <rx> <ry> <lt> <rt> <buttons hex> [ms]" holds a made-up controller
 	// state for a while (sticks -1..1, triggers 0..1), "pad off" stops it, "pad" reports the state.
 	std::string PadCommand(std::string_view a_args);

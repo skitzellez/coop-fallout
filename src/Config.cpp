@@ -137,6 +137,8 @@ namespace Config
 				ParseInt(value, settings.keyPing, 16);
 			} else if (key == "sInput") {
 				settings.input = value;
+			} else if (key == "sPad") {
+				settings.pad = value;
 			} else if (key == "bPlayStationPads") {
 				settings.playStationPads = ParseBool(value);
 			} else if (key == "bLocalOnly") {

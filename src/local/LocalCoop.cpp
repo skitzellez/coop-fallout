@@ -4,6 +4,7 @@
 
 #include <Windows.h>
 #include <SetupAPI.h>
+#include <ShlObj.h>
 #include <Xinput.h>
 #include <hidsdi.h>
 
@@ -21,6 +22,8 @@ namespace LocalCoop
 
 		int  player = -1;
 		bool allowPad = true;
+		bool useXbox = true;         // real XInput controllers
+		bool usePlayStation = true;  // DualSense / DualShock 4 over HID
 
 		// The game talks to XINPUT1_3.dll. Real Xbox controllers are read through the system's
 		// xinput1_4.dll instead, which the detour below leaves alone.
@@ -34,6 +37,7 @@ namespace LocalCoop
 		Clock::time_point hidSeen{};
 		std::string       hidName;
 		std::atomic<DWORD> packet{ 0 };
+		std::atomic<DWORD> realIndex{ 0 };
 		std::atomic<std::uint64_t> polls{ 0 };
 
 		// --- PlayStation controllers (DualSense, DualShock 4): Windows shows them as plain HID
@@ -60,17 +64,17 @@ namespace LocalCoop
 			int lx, l2, r2, buttons;
 		};
 
-		std::optional<Layout> FindLayout(USHORT a_pid, const std::uint8_t* a_report, DWORD a_size)
+		std::optional<Layout> FindLayout(USHORT a_pid, USHORT a_deviceReportSize, const std::uint8_t* a_report, DWORD a_size)
 		{
 			if (IsDualSense(a_pid)) {
 				if (a_report[0] == 0x31 && a_size >= 12) {
 					return Layout{ 2, 6, 7, 9 };  // Bluetooth, full report
 				}
-				if (a_report[0] == 0x01 && a_size >= 64) {
+				if (a_report[0] == 0x01 && a_deviceReportSize == 64 && a_size >= 64) {
 					return Layout{ 1, 5, 6, 8 };  // USB
 				}
 				if (a_report[0] == 0x01 && a_size >= 10) {
-					return Layout{ 1, 8, 9, 5 };  // Bluetooth, simple report
+					return Layout{ 1, 8, 9, 5 };  // Bluetooth, simple report (the default until the full one is asked for)
 				}
 			} else if (IsDualShock4(a_pid)) {
 				if (a_report[0] == 0x11 && a_size >= 12) {
@@ -210,7 +214,7 @@ namespace LocalCoop
 							break;
 						}
 					}
-					if (const auto layout = FindLayout(pad.pid, report.data(), read)) {
+					if (const auto layout = FindLayout(pad.pid, pad.reportSize, report.data(), read)) {
 						const auto       state = Translate(*layout, report.data());
 						std::scoped_lock lock{ padLock };
 						if (std::memcmp(&state, &hidPad, sizeof(state)) != 0) {
@@ -257,12 +261,18 @@ namespace LocalCoop
 				}
 			}
 
-			if (realGetState && realGetState(a_index, a_state) == ERROR_SUCCESS) {
-				return ERROR_SUCCESS;
+			// The game reads controller 0; hand it whichever real controller is plugged in.
+			if (useXbox && realGetState && a_index == 0) {
+				for (DWORD i = 0; i < 4; ++i) {
+					if (realGetState(i, a_state) == ERROR_SUCCESS) {
+						realIndex = i;
+						return ERROR_SUCCESS;
+					}
+				}
 			}
 
 			std::scoped_lock lock{ padLock };
-			if (a_index == 0 && hidSeen != Clock::time_point{} && now - hidSeen < 5s) {
+			if (usePlayStation && a_index == 0 && hidSeen != Clock::time_point{} && now - hidSeen < 5s) {
 				a_state->dwPacketNumber = packet;
 				a_state->Gamepad = hidPad;
 				return ERROR_SUCCESS;
@@ -275,10 +285,13 @@ namespace LocalCoop
 			if (!allowPad) {
 				return ERROR_DEVICE_NOT_CONNECTED;
 			}
-			if (realSetState && realSetState(a_index, a_vibration) == ERROR_SUCCESS) {
-				return ERROR_SUCCESS;
+			if (a_index != 0) {
+				return ERROR_DEVICE_NOT_CONNECTED;
 			}
-			return a_index == 0 ? ERROR_SUCCESS : ERROR_DEVICE_NOT_CONNECTED;
+			if (useXbox && realSetState) {
+				realSetState(realIndex, a_vibration);
+			}
+			return ERROR_SUCCESS;
 		}
 
 		using GetCapsFn = DWORD(WINAPI*)(DWORD, DWORD, XINPUT_CAPABILITIES*);
@@ -295,12 +308,17 @@ namespace LocalCoop
 			if (!allowPad) {
 				return ERROR_DEVICE_NOT_CONNECTED;
 			}
-			if (realGetCaps && realGetCaps(a_index, a_flags, a_caps) == ERROR_SUCCESS) {
-				return ERROR_SUCCESS;
-			}
 			if (a_index != 0) {
 				return ERROR_DEVICE_NOT_CONNECTED;
 			}
+			if (useXbox && realGetCaps) {
+				for (DWORD i = 0; i < 4; ++i) {
+					if (realGetCaps(i, a_flags, a_caps) == ERROR_SUCCESS) {
+						return ERROR_SUCCESS;
+					}
+				}
+			}
+			// Always "plugged in" otherwise, so a PlayStation controller that wakes up later just works.
 			*a_caps = {};
 			a_caps->Type = XINPUT_DEVTYPE_GAMEPAD;
 			a_caps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
@@ -365,6 +383,8 @@ namespace LocalCoop
 			return;  // an ordinary game: leave input alone
 		}
 		allowPad = settings.input != "keyboard";
+		useXbox = settings.pad != "playstation";
+		usePlayStation = settings.pad != "xbox" && settings.playStationPads;
 
 		if (const auto system = LoadLibraryW(L"xinput1_4.dll")) {
 			realGetState = reinterpret_cast<GetStateFn>(GetProcAddress(system, "XInputGetState"));
@@ -387,7 +407,7 @@ namespace LocalCoop
 			return;
 		}
 
-		if (allowPad && settings.playStationPads) {
+		if (allowPad && usePlayStation) {
 			std::thread(ReadSonyPads).detach();
 		}
 
@@ -395,8 +415,31 @@ namespace LocalCoop
 			REL::PatchIAT(&OwnWindowInFront, "USER32.dll", "GetForegroundWindow");
 		}
 
-		REX::INFO("LocalCoop: player {}, input '{}', PlayStation pads {}, fake focus {}", Player(), settings.input,
+		REX::INFO("LocalCoop: player {}, input '{}', controller '{}', PlayStation pads {}, fake focus {}", Player(), settings.input, settings.pad,
 			settings.playStationPads, settings.fakeFocus);
+	}
+
+	void UseOwnSaveFolder()
+	{
+		if (Player() == 0) {
+			return;
+		}
+		// Each local player keeps their saves in Saves\Coop_P<n>, apart from each other's and from the
+		// saves of ordinary single-player games.
+		static std::string folder = std::format("Saves\\Coop_P{}\\", Player());
+		const auto         setting = RE::GetINISetting("sLocalSavePath:General");
+		if (!setting) {
+			REX::ERROR("LocalCoop: save folder setting not found; saves are NOT separated");
+			return;
+		}
+		PWSTR docs = nullptr;
+		if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs))) {
+			std::error_code ec;
+			std::filesystem::create_directories(std::filesystem::path{ docs } / "My Games" / "Fallout4" / folder, ec);
+			CoTaskMemFree(docs);
+		}
+		setting->SetString(folder.data());
+		REX::INFO("LocalCoop: saves go to {}", folder);
 	}
 
 	std::string PadCommand(std::string_view a_args)
@@ -405,7 +448,10 @@ namespace LocalCoop
 		if (a_args.empty()) {
 			const auto now = Clock::now();
 			XINPUT_STATE real{};
-			const bool   xbox = realGetState && realGetState(0, &real) == ERROR_SUCCESS;
+			bool         xbox = false;
+			for (DWORD i = 0; useXbox && realGetState && i < 4 && !xbox; ++i) {
+				xbox = realGetState(i, &real) == ERROR_SUCCESS;
+			}
 			return std::format("player {} pad {} polls {} caps {} virtual {} xbox {} hid {} ({}) lx {} ly {} rx {} ry {} buttons {:04X}",
 				Player(), allowPad ? "on" : "blocked", polls.load(), capsPolls.load(), now < virtualUntil, xbox,
 				hidSeen != Clock::time_point{} && now - hidSeen < 5s, hidName.empty() ? "none" : hidName,

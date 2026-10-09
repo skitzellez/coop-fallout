@@ -41,6 +41,7 @@ namespace
 			if (Config::Get().fastLoading) {
 				FastLoad::Install();
 			}
+			LocalCoop::UseOwnSaveFolder();
 			Session::Initialize();
 			gameDataReady = true;
 			REX::INFO("Game data ready");
@@ -80,6 +81,9 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 
 	Config::Load();
 	LocalCoop::Install();
+	// As early as possible, so the main menu never lists another player's saves (repeated once the
+	// game's settings are in, see kGameDataReady).
+	LocalCoop::UseOwnSaveFolder();
 
 	if (!F4SE::GetMessagingInterface()->RegisterListener(OnF4SEMessage)) {
 		REX::ERROR("Failed to register F4SE message listener");
