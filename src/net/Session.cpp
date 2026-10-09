@@ -17,6 +17,7 @@
 #include "game/Puppets.h"
 #include "game/RemotePlayers.h"
 #include "game/Story.h"
+#include "game/Attacks.h"
 #include "game/WeaponFire.h"
 #include "game/WorldSync.h"
 #include "net/Identity.h"
@@ -321,6 +322,15 @@ namespace Session
 					}
 				}
 				break;
+			case MessageType::kAttackStarted:
+				if (const auto msg = Protocol::DecodeAttack(a_data)) {
+					if (msg->refId == 0) {
+						RemotePlayers::PlayAttack(msg->playerId, msg->trigger);
+					} else {
+						NpcSync::ApplyAttack(msg->refId, msg->trigger);
+					}
+				}
+				break;
 			case MessageType::kPlayerEquipment:
 				if (auto msg = Protocol::DecodeEquipment(a_data)) {
 					RemotePlayers::SetEquipment(msg->playerId, std::move(msg->items));
@@ -485,7 +495,7 @@ namespace Session
 	{
 		contentHash = ComputeContentHash();
 		WorldSync::Install();
-		WeaponFire::Install();
+		WeaponFire::Install(); Attacks::Install();
 		REX::INFO("Session: load order hash {:08X}", contentHash);
 
 		const auto& settings = Config::Get();
@@ -529,7 +539,7 @@ namespace Session
 	void Frame()
 	{
 		const auto now = Clock::now();
-		WeaponFire::Install();  // no-op once hooked; the player may not exist at startup
+		WeaponFire::Install(); Attacks::Install();  // no-op once hooked; the player may not exist at startup
 		Story::Frame();  // first: the rest of the session checks it
 
 		if (steamMode) {
@@ -597,6 +607,12 @@ namespace Session
 				if (NpcSync::RunsLocally(id)) {
 					client->Send(Protocol::Encode(Protocol::Shot{ 0, id }, Protocol::MessageType::kReportShot), false);
 				}
+			}
+		}
+		// Melee and creature attacks: ours and those of NPCs we run.
+		for (const auto& attack : Attacks::Take()) {
+			if (welcomed && !Story::InOpening() && (attack.refId == 0 || NpcSync::RunsLocally(attack.refId))) {
+				client->Send(Protocol::Encode(Protocol::Attack{ 0, attack.refId, attack.trigger }, Protocol::MessageType::kReportAttack), false);
 			}
 		}
 		if (echo) {

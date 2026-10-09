@@ -27,6 +27,9 @@ namespace NpcSync
 	// The NPC fired in its owner's world: play the firing animation on our copy.
 	void ApplyShot(std::uint32_t a_refId);
 
+	// The NPC started a melee or creature attack in its owner's world: our copy makes the same move.
+	void ApplyAttack(std::uint32_t a_refId, const std::string& a_trigger);
+
 	// The local player hit or talked to this NPC: take it over so it reacts here.
 	void OnLocalInteraction(std::uint32_t a_refId);
 

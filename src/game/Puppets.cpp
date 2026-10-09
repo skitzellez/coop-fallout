@@ -1,4 +1,4 @@
-﻿#include "game/Puppets.h"
+#include "game/Puppets.h"
 
 #include "Protocol.h"
 
@@ -28,6 +28,7 @@ namespace Puppets
 			std::chrono::steady_clock::time_point nextIdleRefresh{};
 			std::chrono::steady_clock::time_point nextDrawAttempt{};
 			bool                                  redraw = false;  // holster (if drawn) and draw again
+			float                                 damageRemoved = 0.0f;  // attack damage multiplier taken away while a puppet
 		};
 
 		std::mutex                                    lock;
@@ -59,6 +60,23 @@ namespace Puppets
 			if (values && values->health) {
 				static_cast<RE::ActorValueOwner*>(a_actor)->RestoreActorValue(*values->health, 100000.0f);
 			}
+		}
+
+		// A puppet's attacks are for show: what its swings hit was already decided (and reported)
+		// by the game that runs the real actor. Returns what was taken away, to give back later.
+		float RemoveAttackDamage(RE::Actor* a_actor)
+		{
+			const auto values = RE::ActorValue::GetSingleton();
+			if (!values || !values->attackDamageMult) {
+				return 0.0f;
+			}
+			auto&       owner = static_cast<RE::ActorValueOwner&>(*a_actor);
+			const float current = owner.GetActorValue(*values->attackDamageMult);
+			if (current <= 0.0f) {
+				return 0.0f;
+			}
+			owner.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, *values->attackDamageMult, -current);
+			return current;
 		}
 
 		// Draws or holsters the weapon to match the remote player. Retried at most once a second,
@@ -260,12 +278,22 @@ namespace Puppets
 		SuppressBehavior(a_actor, a_kind);
 		a_actor->InitiateDoNothingPackage();
 
+		std::optional<float> alreadyRemoved;
+		{
+			std::scoped_lock l{ lock };
+			if (const auto it = puppets.find(a_actor); it != puppets.end() && it->second.formId == a_actor->GetFormID()) {
+				alreadyRemoved = it->second.damageRemoved;
+			}
+		}
+		const float damageRemoved = alreadyRemoved ? *alreadyRemoved : RemoveAttackDamage(a_actor);
+
 		std::scoped_lock l{ lock };
 		puppets.insert_or_assign(a_actor, Puppet{
 			.kind = a_kind,
 			.formId = a_actor->GetFormID(),
 			.originalFlags = originalFlags,
 			.nextIdleRefresh = std::chrono::steady_clock::now() + IDLE_REFRESH,
+			.damageRemoved = damageRemoved,
 		});
 		puppetCount = puppets.size();
 	}
@@ -288,13 +316,19 @@ namespace Puppets
 	void ReleaseNpc(RE::Actor* a_actor)
 	{
 		std::uint32_t originalFlags = 0;
+		float         damageRemoved = 0.0f;
 		{
 			std::scoped_lock l{ lock };
 			if (const auto it = puppets.find(a_actor); it != puppets.end()) {
 				originalFlags = it->second.originalFlags;
+				damageRemoved = it->second.damageRemoved;
 			}
 		}
 		Unregister(a_actor);
+		// Its attacks count again.
+		if (const auto values = RE::ActorValue::GetSingleton(); damageRemoved > 0.0f && values && values->attackDamageMult) {
+			static_cast<RE::ActorValueOwner&>(*a_actor).ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, *values->attackDamageMult, damageRemoved);
+		}
 		// Clear only what we set; a script may have blocked the NPC on purpose.
 		a_actor->boolFlags.reset(static_cast<RE::Actor::BOOL_FLAGS>(SUPPRESSED_BEHAVIOR & ~originalFlags));
 		// Drop the do-nothing package and pick the NPC's own again.

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +16,7 @@
 namespace Protocol
 {
 	inline constexpr std::uint32_t MAGIC = 0x504D3446;  // "F4MP"
-	inline constexpr std::uint16_t VERSION = 20;
+	inline constexpr std::uint16_t VERSION = 21;
 	inline constexpr std::uint16_t DEFAULT_PORT = 7779;
 	inline constexpr std::size_t   MAX_NAME_LENGTH = 32;
 	inline constexpr std::size_t   MAX_REASON_LENGTH = 200;
@@ -69,6 +69,7 @@ namespace Protocol
 		kVoice = 23,              // a piece of the sender's voice (Steam-compressed)
 		kReportMarkers = 24,      // map markers the sender discovered
 		kReportLine = 25,         // the sender (or an NPC it runs) said something
+		kReportAttack = 26,       // the sender (or an NPC it runs) started a melee or creature attack
 
 		// server -> client
 		kWelcome = 101,
@@ -98,6 +99,7 @@ namespace Protocol
 		kVoiceRelay = 125,        // a piece of another player's voice
 		kMarkersFound = 126,      // map markers another player discovered (playerId 0: catching up)
 		kLineSpoken = 127,        // another player (or an NPC they run) said something
+		kAttackStarted = 128,     // another player (or an NPC they run) started a melee or creature attack
 	};
 
 	enum StateFlags : std::uint8_t
@@ -298,6 +300,16 @@ namespace Protocol
 	{
 		std::uint32_t playerId = 0;
 		std::uint32_t refId = 0;
+	};
+
+	// A melee or creature attack: the animation graph trigger that started it. refId 0 = the player
+	// themselves, otherwise an NPC they run. playerId is ignored client -> server.
+	inline constexpr std::size_t MAX_TRIGGER_LENGTH = 48;
+	struct Attack
+	{
+		std::uint32_t playerId = 0;
+		std::uint32_t refId = 0;
+		std::string   trigger;
 	};
 
 	// playerId is ignored client -> server in all of these.
@@ -1087,6 +1099,29 @@ namespace Protocol
 		msg.playerId = r.U32();
 		msg.refId = r.U32();
 		if (!r.Ok() || !r.AtEnd() || (msg.refId != 0 && !IsShareableRef(msg.refId))) {
+			return std::nullopt;
+		}
+		return msg;
+	}
+
+	inline std::vector<std::uint8_t> Encode(const Attack& a_msg, MessageType a_type)
+	{
+		Writer w{ a_type };
+		w.U32(a_msg.playerId);
+		w.U32(a_msg.refId);
+		w.Str(a_msg.trigger, MAX_TRIGGER_LENGTH);
+		return w.Data();
+	}
+
+	inline std::optional<Attack> DecodeAttack(std::span<const std::uint8_t> a_data)
+	{
+		Reader r{ a_data };
+		r.U8();
+		Attack msg;
+		msg.playerId = r.U32();
+		msg.refId = r.U32();
+		msg.trigger = r.Str(MAX_TRIGGER_LENGTH);
+		if (!r.Ok() || !r.AtEnd() || msg.trigger.empty() || (msg.refId != 0 && !IsShareableRef(msg.refId))) {
 			return std::nullopt;
 		}
 		return msg;

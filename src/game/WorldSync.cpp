@@ -218,7 +218,8 @@ namespace WorldSync
 				const bool byPlayer = cause->IsPlayerRef();
 				const auto attacker = byPlayer ? 0 : cause->GetFormID();
 				const auto victim = target->As<RE::Actor>();
-				if (victim && Puppets::IsPuppet(victim) && (byPlayer || IsShareableRef(attacker))) {
+				// An NPC another game runs only plays its attacks here; that game reports its hits.
+				if (victim && Puppets::IsPuppet(victim) && (byPlayer || (IsShareableRef(attacker) && NpcSync::RunsLocally(attacker)))) {
 					if ((!byPlayer || friendlyFire) && a_event.usesHitData) {
 						const float damage = a_event.hitData.healthDamage > 0.0f ? a_event.hitData.healthDamage : a_event.hitData.totalDamage;
 						if (damage > 0.0f) {

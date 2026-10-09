@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "Protocol.h"
 
@@ -35,6 +35,9 @@ namespace RemotePlayers
 
 	// The player fired: their stand-in plays the firing animation.
 	void PlayShot(std::uint32_t a_id);
+
+	// The player started a melee attack: their stand-in makes the same move.
+	void PlayAttack(std::uint32_t a_id, const std::string& a_trigger);
 
 	// The player a stand-in actor belongs to, or 0.
 	std::uint32_t PlayerIdFor(std::uint32_t a_actorFormId);

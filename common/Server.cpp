@@ -649,6 +649,27 @@ void Server::Run()
 		broadcast(Protocol::Encode(Protocol::Shot{ a_player.id, shot->refId }, Protocol::MessageType::kShotFired), false, a_player.key);
 	};
 
+	const auto handleAttack = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
+		if (!a_player.welcomed) {
+			return;
+		}
+		a_player.rate.Roll(Clock::now());
+		if (++a_player.rate.shots > MAX_SHOTS_PER_SECOND) {
+			return;
+		}
+		const auto attack = Protocol::DecodeAttack(a_data);
+		if (!attack) {
+			return;
+		}
+		if (attack->refId != 0) {
+			const auto it = actorOwners.find(attack->refId);
+			if (it == actorOwners.end() || it->second.playerId != a_player.id) {
+				return;
+			}
+		}
+		broadcast(Protocol::Encode(Protocol::Attack{ a_player.id, attack->refId, attack->trigger }, Protocol::MessageType::kAttackStarted), false, a_player.key);
+	};
+
 	const auto handleStatus = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
 		if (!allowEvent(a_player)) {
 			return;
@@ -898,6 +919,9 @@ void Server::Run()
 			break;
 		case MessageType::kReportShot:
 			handleShot(a_player, a_data);
+			break;
+		case MessageType::kReportAttack:
+			handleAttack(a_player, a_data);
 			break;
 		case MessageType::kReportStatus:
 			handleStatus(a_player, a_data);

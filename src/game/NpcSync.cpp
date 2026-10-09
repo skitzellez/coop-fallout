@@ -1,5 +1,7 @@
 #include "game/NpcSync.h"
 
+#include "game/Attacks.h"
+
 #include "game/Puppets.h"
 #include "game/RemotePlayers.h"
 #include "game/Story.h"
@@ -225,6 +227,7 @@ namespace NpcSync
 						continue;
 					}
 					WeaponFire::InstallForNpcs(actor);  // no-op once hooked
+				Attacks::InstallForNpcs(actor);
 					const auto id = actor->GetFormID();
 					loaded.insert(id);
 
@@ -562,6 +565,15 @@ namespace NpcSync
 		const auto actor = it != mirrors.end() ? LoadedActor(a_refId) : nullptr;
 		if (actor && it->second.registered == actor) {
 			WeaponFire::PlayShot(actor);
+		}
+	}
+
+	void ApplyAttack(std::uint32_t a_refId, const std::string& a_trigger)
+	{
+		const auto it = mirrors.find(a_refId);
+		const auto actor = it != mirrors.end() ? LoadedActor(a_refId) : nullptr;
+		if (actor && it->second.registered == actor) {
+			Attacks::Play(actor, a_trigger);
 		}
 	}
 

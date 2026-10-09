@@ -1,6 +1,7 @@
 #include "game/RemotePlayers.h"
 
 #include "Config.h"
+#include "game/Attacks.h"
 #include "game/Equipment.h"
 #include "game/Party.h"
 #include "game/Puppets.h"
@@ -334,6 +335,13 @@ namespace RemotePlayers
 	{
 		if (const auto it = players.find(a_id); it != players.end()) {
 			WeaponFire::PlayShot(GetActor(it->second));
+		}
+	}
+
+	void PlayAttack(std::uint32_t a_id, const std::string& a_trigger)
+	{
+		if (const auto it = players.find(a_id); it != players.end()) {
+			Attacks::Play(GetActor(it->second), a_trigger);
 		}
 	}
 

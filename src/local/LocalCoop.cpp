@@ -443,7 +443,8 @@ namespace LocalCoop
 		}
 		// Each local player keeps their saves in Saves\Coop_P<n>, apart from each other's and from the
 		// saves of ordinary single-player games.
-		static std::string folder = std::format("Saves\\Coop_P{}\\", Player());
+		// (F4MP_TEST: automated tests keep theirs away from the players' real co-op saves.)
+		static std::string folder = std::format("Saves\\Coop_{}P{}\\", GetEnvironmentVariableA("F4MP_TEST", nullptr, 0) ? "Test_" : "", Player());
 		const auto         setting = RE::GetINISetting("sLocalSavePath:General");
 		if (!setting) {
 			REX::ERROR("LocalCoop: save folder setting not found; saves are NOT separated");

@@ -1,5 +1,6 @@
 #include "DevCommands.h"
 
+#include "game/Attacks.h"
 #include "game/Equipment.h"
 #include "game/Papyrus.h"
 #include "game/Puppets.h"
@@ -710,6 +711,21 @@ namespace DevCommands
 			return holder->NotifyAnimationGraphImpl(RE::BSFixedString{ args[1] }) ? "ok" : "rejected";
 		}
 
+		// attacks [actorHex]: melee/creature attack relay counters; with an actor, also its attack
+		// damage multiplier (0 on stand-ins and mirrored NPCs, whose swings are for show).
+		std::string AttacksCommand(std::string_view a_args)
+		{
+			auto       out = Attacks::Describe();
+			const auto args = SplitArgs(a_args);
+			const auto ref = args.empty() ? nullptr : LookupRef(args[0]);
+			const auto actor = ref ? ref->As<RE::Actor>() : nullptr;
+			const auto values = RE::ActorValue::GetSingleton();
+			if (actor && values && values->attackDamageMult) {
+				out += std::format(" attackDamageMult={:.2f}", static_cast<RE::ActorValueOwner&>(*actor).GetActorValue(*values->attackDamageMult));
+			}
+			return out;
+		}
+
 		// animlog on|off [actorHex]: records the player's (and that actor's) animation events; returns what was recorded so far.
 		std::string AnimLog(std::string_view a_args)
 		{
@@ -1309,6 +1325,7 @@ namespace DevCommands
 			Entry{ "event", AnimEvent },
 			Entry{ "remove", Remove },
 			Entry{ "pad", LocalCoop::PadCommand },
+			Entry{ "attacks", AttacksCommand },
 		};
 	}
 
