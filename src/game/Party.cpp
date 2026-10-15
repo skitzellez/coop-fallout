@@ -8,6 +8,7 @@
 #include "game/MapShare.h"
 #include "game/QuestSync.h"
 #include "game/RemotePlayers.h"
+#include "game/Rules.h"
 #include "game/Spawned.h"
 #include "game/Story.h"
 #include "game/WorldSync.h"
@@ -450,7 +451,7 @@ namespace Party
 	void ApplyXp(const Protocol::XpGain& a_gain)
 	{
 		const auto player = Player();
-		const float share = a_gain.xp * Config::Get().xpShare;
+		const float share = a_gain.xp * Rules::XpShare();
 		if (!player || player->IsDead(false) || share < 1.0f || !WorldSync::InWorld() || Story::InOpening()) {
 			return;
 		}

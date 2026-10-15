@@ -45,8 +45,8 @@ namespace Config
 		// Follow the first player's (the host's) time of day and weather.
 		bool syncTime = true;
 
-		// Share of a friend's kill XP you get (0 = off, 1 = all of it).
-		float xpShare = 0.5f;
+		// Share of a friend's kill XP everyone gets (0 = off, 1 = all of it). The host's figure counts.
+		float xpShare = 1.0f;
 
 		// Hotkeys (Windows virtual-key codes, hex). 0 = off.
 		std::uint32_t keyPlayerList = 0x75;  // F6: where everyone is

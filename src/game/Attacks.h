@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Skitzelles - part of COOP Fallout, a fork of F4Multiplayer (github.com/Jolley71717/F4Multiplayer).
+// GPL-3.0-or-later with the Modding and Linking exceptions; see LICENSE and EXCEPTIONS.
+
 #pragma once
 
 // Melee and creature attacks: swings, bites, slams, gun bashes. (Gunshots are WeaponFire's.)

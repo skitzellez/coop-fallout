@@ -4,6 +4,7 @@
 #include "game/Hotkeys.h"
 #include "game/Hud.h"
 #include "game/RemotePlayers.h"
+#include "game/Rules.h"
 #include "game/WorldSync.h"
 
 namespace Downed
@@ -162,7 +163,7 @@ namespace Downed
 		if (!player) {
 			return;
 		}
-		const bool enabled = Config::Get().revive && a_withFriends && WorldSync::InWorld();
+		const bool enabled = Rules::Revive() && a_withFriends && WorldSync::InWorld();
 		const auto now = Clock::now();
 
 		if (!down) {

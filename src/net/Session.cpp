@@ -8,6 +8,7 @@
 #include "game/Downed.h"
 #include "game/Equipment.h"
 #include "game/Hud.h"
+#include "game/Kit.h"
 #include "game/MapShare.h"
 #include "game/Voice.h"
 #include "game/Party.h"
@@ -16,6 +17,7 @@
 #include "game/QuestSync.h"
 #include "game/Puppets.h"
 #include "game/RemotePlayers.h"
+#include "game/Rules.h"
 #include "game/Spawned.h"
 #include "game/Story.h"
 #include "game/Attacks.h"
@@ -285,6 +287,11 @@ namespace Session
 					WorldClock::Apply(*msg);
 				}
 				break;
+			case MessageType::kRules:
+				if (const auto msg = Protocol::DecodeRules(a_data)) {
+					Rules::Apply(*msg);
+				}
+				break;
 			case MessageType::kPinged:
 				if (const auto msg = Protocol::DecodePing(a_data)) {
 					Party::ApplyPing(*msg);
@@ -459,6 +466,7 @@ namespace Session
 			Spawned::Reset();
 			Party::Reset();
 			WorldClock::Reset();
+			Rules::Reset();
 			Voice::Reset();
 			MapShare::Reset();
 			Conversations::Reset();
@@ -699,6 +707,12 @@ namespace Session
 				client->Send(std::move(packet), true);
 			}
 		}
+		Rules::Frame(welcomed);
+		for (auto& packet : Rules::TakeOutgoing()) {
+			if (welcomed) {
+				client->Send(std::move(packet), true);
+			}
+		}
 		for (auto& packet : WorldClock::TakeOutgoing()) {
 			if (welcomed) {
 				client->Send(std::move(packet), false);
@@ -725,6 +739,7 @@ namespace Session
 			}
 		}
 
+		Kit::Frame();
 		RemotePlayers::Update();
 		Compass::Frame();
 		Puppets::Tick();
@@ -770,7 +785,7 @@ namespace Session
 		}
 		return std::format("status={} id={} hosting={} server='{}' hash={:08X} reject='{}' world: {} players: {}",
 			       status, localId, hostedServer && hostedServer->Running(), serverAddress, contentHash,
-			       lastRejectReason, WorldSync::Describe() + " " + NpcSync::Describe() + " " + QuestSync::Describe() + " " + Story::Describe() + " " + WeaponFire::Describe() + " " + Party::Describe() + " " + WorldClock::Describe() + " " + Voice::Describe() + " " + MapShare::Describe() + " " + Conversations::Describe() + " " + Compass::Describe() + " " + Spawned::Describe(), RemotePlayers::Describe()) +
+			       lastRejectReason, WorldSync::Describe() + " " + NpcSync::Describe() + " " + QuestSync::Describe() + " " + Story::Describe() + " " + WeaponFire::Describe() + " " + Party::Describe() + " " + WorldClock::Describe() + " " + Voice::Describe() + " " + MapShare::Describe() + " " + Conversations::Describe() + " " + Compass::Describe() + " " + Spawned::Describe() + " " + Rules::Describe(), RemotePlayers::Describe()) +
 		       std::format(" hits: taken={} ignored={} mult={}", hitsTaken, hitsIgnored, lastHitMult) + " " + (steamMode ? Steam::Describe() : "steam=off");
 	}
 

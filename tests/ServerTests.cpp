@@ -76,3 +76,45 @@ TEST("server: hello again on the same connection welcomes them again")
 	CHECK(f.fake->WaitFor(1, Type(MT::kPlayerLeft)));
 	CHECK(f.fake->WaitFor(1, Type(MT::kPlayerJoined)));
 }
+
+// The session plays by the host's settings: the player on the server's own machine, else the one
+// here longest.
+TEST("server: the host's rules reach the others, a guest's are ignored")
+{
+	Fixture f;
+	f.fake->SetLocal(1);
+	REQUIRE(f.Join(1, Fixture::MakeHello("Host", 0xB0B)));
+	REQUIRE(f.Join(2, Fixture::MakeHello("Guest", 0xA11CE)));
+
+	f.fake->Deliver(1, Protocol::Encode(Protocol::Rules{ 3, 1.0f, true }, MT::kReportRules));
+	const auto packet = f.fake->WaitFor(2, Type(MT::kRules));
+	REQUIRE(packet);
+	const auto rules = Protocol::DecodeRules(*packet);
+	REQUIRE(rules);
+	CHECK(rules->difficulty == 3);
+	CHECK(rules->xpShare == 1.0f);
+
+	f.fake->Deliver(2, Protocol::Encode(Protocol::Rules{ 0, 0.0f, false }, MT::kReportRules));
+	CHECK(!f.fake->WaitFor(1, Type(MT::kRules), std::chrono::milliseconds(300)));
+}
+
+TEST("server: a player who joins later is told the host's rules")
+{
+	Fixture f;
+	f.fake->SetLocal(1);
+	REQUIRE(f.Join(1, Fixture::MakeHello("Host", 0xB0B)));
+	f.fake->Deliver(1, Protocol::Encode(Protocol::Rules{ 4, 0.5f, false }, MT::kReportRules));
+	// (Something that is answered, so the rules have been handled before the guest joins.)
+	f.fake->Deliver(1, Protocol::Encode(Protocol::Heartbeat{ 7 }, MT::kHeartbeat));
+	REQUIRE(f.fake->WaitFor(1, Type(MT::kHeartbeatAck)));
+
+	f.fake->Connect(2);
+	f.fake->Deliver(2, Protocol::Encode(Fixture::MakeHello("Guest", 0xA11CE)));
+	const auto packet = f.fake->WaitFor(2, Type(MT::kRules));
+	REQUIRE(packet);
+	const auto rules = Protocol::DecodeRules(*packet);
+	REQUIRE(rules);
+	CHECK(rules->difficulty == 4);
+	CHECK(rules->xpShare == 0.5f);
+	CHECK(!rules->revive);
+}

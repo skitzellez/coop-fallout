@@ -186,6 +186,7 @@ void Server::Run()
 	std::unordered_map<std::uint32_t, Ownership>          actorOwners;  // which player's game runs each NPC's AI
 	std::vector<Protocol::QuestStage>                     questStages;  // in order, no repeats
 	std::optional<Protocol::WorldTime>                    worldTime;    // from the first player
+	std::optional<Protocol::Rules>                        rules;        // the host's gameplay settings
 	std::map<std::uint32_t, std::uint8_t>                 markers;      // discovered map markers (flags)
 	std::map<std::uint32_t, Protocol::ActorSpawn>         spawned;      // actors created while playing, by network ID
 	constexpr std::size_t                                 MAX_SPAWNED = 512;
@@ -198,6 +199,7 @@ void Server::Run()
 		actorOwners.clear();
 		questStages.clear();
 		worldTime.reset();
+		rules.reset();
 		markers.clear();
 		spawned.clear();
 		sessionId = NewSessionId();
@@ -459,6 +461,9 @@ void Server::Run()
 
 		if (worldTime) {
 			send(a_player.key, Protocol::Encode(*worldTime, Protocol::MessageType::kWorldTime), true);
+		}
+		if (rules) {
+			send(a_player.key, Protocol::Encode(*rules, Protocol::MessageType::kRules), true);
 		}
 
 		log(std::format("server: '{}' {} as player {} from {} ({} online)", a_player.name, returning ? "came back" : "joined", a_player.id, describe(a_player.key),
@@ -772,6 +777,24 @@ void Server::Run()
 		broadcast(Protocol::Encode(*time, Protocol::MessageType::kWorldTime), false, a_player.key);
 	};
 
+	// The session's rules are the host's too (same choice of host as for the clock).
+	const auto handleRules = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
+		if (!allowEvent(a_player)) {
+			return;
+		}
+		for (const auto& [key, other] : players) {
+			if (other.welcomed && key != a_player.key && (other.local > a_player.local || (other.local == a_player.local && other.id < a_player.id))) {
+				return;
+			}
+		}
+		const auto reported = Protocol::DecodeRules(a_data);
+		if (!reported) {
+			return;
+		}
+		rules = *reported;
+		broadcast(Protocol::Encode(*reported, Protocol::MessageType::kRules), true, a_player.key);
+	};
+
 	const auto handlePing = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
 		const auto now = Clock::now();
 		if (!allowEvent(a_player) || now - a_player.lastPing < std::chrono::seconds(1)) {
@@ -1004,6 +1027,9 @@ void Server::Run()
 			break;
 		case MessageType::kReportTime:
 			handleTime(a_player, a_data);
+			break;
+		case MessageType::kReportRules:
+			handleRules(a_player, a_data);
 			break;
 		case MessageType::kPing:
 			handlePing(a_player, a_data);

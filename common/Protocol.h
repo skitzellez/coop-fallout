@@ -16,7 +16,7 @@
 namespace Protocol
 {
 	inline constexpr std::uint32_t MAGIC = 0x504D3446;  // "F4MP"
-	inline constexpr std::uint16_t VERSION = 22;
+	inline constexpr std::uint16_t VERSION = 23;
 	inline constexpr std::uint16_t DEFAULT_PORT = 7779;
 	inline constexpr std::size_t   MAX_NAME_LENGTH = 32;
 	inline constexpr std::size_t   MAX_REASON_LENGTH = 200;
@@ -94,6 +94,7 @@ namespace Protocol
 		kReportAttack = 26,       // the sender (or an NPC it runs) started a melee or creature attack
 		kReportSpawn = 27,        // the sender's game created an actor (random encounter, scripted spawn)
 		kReportDespawn = 28,      // actors the sender announced are gone from its game
+		kReportRules = 29,        // the sender's gameplay settings (only the host's are used)
 
 		// server -> client
 		kWelcome = 101,
@@ -126,6 +127,7 @@ namespace Protocol
 		kAttackStarted = 128,     // another player (or an NPC they run) started a melee or creature attack
 		kActorSpawned = 129,      // another player's game created an actor: make a copy
 		kActorDespawned = 130,    // actors another player announced are gone
+		kRules = 131,             // the host's gameplay settings: everyone plays by them
 	};
 
 	enum StateFlags : std::uint8_t
@@ -413,6 +415,14 @@ namespace Protocol
 	{
 		std::uint32_t playerId = 0;
 		float         xp = 0.0f;
+	};
+
+	// Gameplay settings everyone in the session plays by. They are the host's.
+	struct Rules
+	{
+		std::uint8_t difficulty = 2;   // RE::DifficultyLevel: 0 very easy .. 4 very hard, 5/6 survival
+		float        xpShare = 1.0f;   // share of a friend's kill XP each player gets (0..1)
+		bool         revive = true;    // a lethal hit knocks a player down instead of killing them
 	};
 
 	inline constexpr std::size_t MAX_VOICE_BYTES = 4000;
@@ -1385,6 +1395,29 @@ namespace Protocol
 		msg.playerId = r.U32();
 		msg.xp = r.F32();
 		if (!r.Ok() || !r.AtEnd() || !std::isfinite(msg.xp) || msg.xp <= 0.0f || msg.xp > MAX_XP_SHARE) {
+			return std::nullopt;
+		}
+		return msg;
+	}
+
+	inline std::vector<std::uint8_t> Encode(const Rules& a_msg, MessageType a_type)
+	{
+		Writer w{ a_type };
+		w.U8(a_msg.difficulty);
+		w.F32(a_msg.xpShare);
+		w.U8(a_msg.revive ? 1 : 0);
+		return w.Data();
+	}
+
+	inline std::optional<Rules> DecodeRules(std::span<const std::uint8_t> a_data)
+	{
+		Reader r{ a_data };
+		r.U8();
+		Rules msg;
+		msg.difficulty = r.U8();
+		msg.xpShare = r.F32();
+		msg.revive = r.U8() != 0;
+		if (!r.Ok() || !r.AtEnd() || msg.difficulty > 6 || !std::isfinite(msg.xpShare) || msg.xpShare < 0.0f || msg.xpShare > 1.0f) {
 			return std::nullopt;
 		}
 		return msg;

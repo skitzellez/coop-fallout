@@ -2,9 +2,11 @@
 
 #include "game/Attacks.h"
 #include "game/Equipment.h"
+#include "game/Kit.h"
 #include "game/Papyrus.h"
 #include "game/Puppets.h"
 #include "game/QuestSync.h"
+#include "game/Rules.h"
 #include "game/Party.h"
 #include "game/Voice.h"
 #include "game/WeaponFire.h"
@@ -1302,6 +1304,22 @@ namespace DevCommands
 			return "ok";
 		}
 
+		// rules [0-4]: the session's gameplay settings as this game sees them; with a number, sets
+		// this game's difficulty the way the settings menu would.
+		std::string RulesCommand(std::string_view a_args)
+		{
+			if (const auto level = ParseHex(a_args); level && !Rules::SetDifficulty(static_cast<std::uint8_t>(*level))) {
+				return "error: could not set difficulty";
+			}
+			return Rules::Describe();
+		}
+
+		// kit [fix|lock]: the Pip-Boy and locked controls; fix repairs them now, lock locks them (tests).
+		std::string KitCommand(std::string_view a_args)
+		{
+			return a_args == "fix" ? Kit::Repair() : a_args == "lock" ? Kit::LockForTest() : Kit::Describe();
+		}
+
 		struct Entry
 		{
 			std::string_view name;
@@ -1343,6 +1361,8 @@ namespace DevCommands
 			Entry{ "npcvoice", NpcVoice },
 			Entry{ "menu", Menu },
 			Entry{ "paused", Paused },
+			Entry{ "rules", RulesCommand },
+			Entry{ "kit", KitCommand },
 			Entry{ "idles", Idles },
 			Entry{ "steam", SteamCommand },
 			Entry{ "animlog", AnimLog },
