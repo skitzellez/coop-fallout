@@ -1,0 +1,38 @@
+COOP Fallout - when the two PCs do not connect
+===============================================
+Where to look: Documents\My Games\Fallout4\F4SE\F4Multiplayer_p1.log (host) and ..._p2.log (joining PC).
+
+"Check this PC.cmd" lists anything missing on this PC.
+
+Nothing happens after CONTINUE, no "Multiplayer: connected"
+  - The host's game must be in the world (past its own CONTINUE) before the other can join.
+  - Host PC: when Fallout 4 first hosted, Windows asked about the firewall. If that was answered "Cancel",
+    the host cannot be reached. Windows Security > Firewall > Allow an app: tick Fallout4 for Private.
+    (This is yours to decide; no script here changes the firewall.)
+  - Both PCs must be on the same network (same router), and that network set to "Private" in Windows.
+  - Wrong address: use the one the host window printed for the adapter both PCs share (usually 192.168.x.x).
+  - Guest Wi-Fi networks often block PCs from seeing each other.
+
+"Multiplayer: ..." message with a reason
+  - "different mods" / load order: both PCs need the same Fallout 4 version and the same add-ons
+    (Creation Club content included). The log line "load order hash" must match on both.
+  - "version": the two PCs have different plugin builds. Compare "plugin build" in "Check this PC" on both PCs,
+    and install the same COOP Fallout release on both.
+  - "full" or "password": see F4Multiplayer.ini on the host (iMaxPlayers, sPassword).
+
+The game does not start at all
+  - Start Steam first. Start Fallout 4 once normally through Steam on a new PC before using this.
+  - After a Fallout 4 update the version is no longer 1.11.240: F4SE, the Address Library and this plugin
+    must all match the game version. Do not update one PC only.
+
+Connected, but the other player rubber-bands or enemies jump
+  - Wi-Fi with poor signal. The plugin's dev line "rtt" is the round trip in milliseconds; on a home
+    network it should be under 10. Use a cable for at least one PC if you can.
+
+Controller does nothing
+  - With one game per PC, any controller works. A DualSense must be on (light bar lit) before pressing
+    CONTINUE; see MANUAL-CONTROLLER-CHECK.md.
+
+Over the internet (not needed at home)
+  - The host forwards UDP port 7779 on the router to the host PC, or both PCs join the same VPN
+    (Tailscale, ZeroTier, Hamachi) and use the VPN address. Neither is set up by this package.

@@ -14,6 +14,15 @@ add_rules("plugin.vsxmake.autoupdate")
 
 add_requires("enet")
 
+-- builds carry no folder names from the PC they were built on: source paths in the code are made
+-- relative to the project and the debug-file path keeps only its name
+if is_plat("windows") then
+    add_cxflags("/d1trimfile:$(projectdir)\\", { force = true })
+    add_cflags("/d1trimfile:$(projectdir)\\", { force = true })
+    add_ldflags("/PDBALTPATH:%_PDB%", { force = true })
+    add_shflags("/PDBALTPATH:%_PDB%", { force = true })
+end
+
 -- protocol, networking helpers and the relay server, shared by every target
 target("F4MPCommon")
     set_kind("static")
