@@ -1,51 +1,24 @@
 # Changes from F4Multiplayer
 
-COOP Fallout is a modified version of [F4Multiplayer](https://github.com/Jolley71717/F4Multiplayer) (GPL-3.0-or-later),
-forked from its commit `0bc9d14`. Changes made by Skitzelles, October 2026.
+COOP Fallout is a modified version of [F4Multiplayer](https://github.com/Jolley71717/F4Multiplayer) (GPL-3.0-or-later).
+Changes made by Skitzelles, October to December 2026.
 
-## Changed files
-- `common/Protocol.h` (modified)
-- `common/Server.cpp` (modified)
-- `dist/F4Multiplayer.ini` (modified)
-- `src/Config.cpp` (modified)
-- `src/Config.h` (modified)
-- `src/CrashLog.cpp` (added)
-- `src/CrashLog.h` (added)
-- `src/DevChannel.cpp` (modified)
-- `src/DevCommands.cpp` (modified)
-- `src/game/Attacks.cpp` (added)
-- `src/game/Attacks.h` (added)
-- `src/game/Conversations.cpp` (modified)
-- `src/game/Downed.cpp` (modified)
-- `src/game/Kit.cpp` (added)
-- `src/game/Kit.h` (added)
-- `src/game/NpcSync.cpp` (modified)
-- `src/game/NpcSync.h` (modified)
-- `src/game/Party.cpp` (modified)
-- `src/game/Party.h` (modified)
-- `src/game/Puppets.cpp` (modified)
-- `src/game/Puppets.h` (modified)
-- `src/game/RemotePlayers.cpp` (modified)
-- `src/game/RemotePlayers.h` (modified)
-- `src/game/Rules.cpp` (added)
-- `src/game/Rules.h` (added)
-- `src/game/Spawned.cpp` (added)
-- `src/game/Spawned.h` (added)
-- `src/game/WeaponFire.cpp` (modified)
-- `src/game/WeaponFire.h` (modified)
-- `src/game/WorldSync.cpp` (modified)
-- `src/game/WorldSync.h` (modified)
-- `src/local/LocalCoop.cpp` (added)
-- `src/local/LocalCoop.h` (added)
-- `src/main.cpp` (modified)
-- `src/net/Identity.cpp` (modified)
-- `src/net/Session.cpp` (modified)
-- `tests/ServerTests.cpp` (modified)
-- `xmake.lua` (modified)
+| Version | Built on | Source |
+|---|---|---|
+| 2.1.0 | F4Multiplayer 0.38.0 | [`coop-2.1`](https://github.com/skitzellez/coop-fallout/tree/coop-2.1) |
+| 2.0.0 | F4Multiplayer 0.38.0 | [`coop-2.0`](https://github.com/skitzellez/coop-fallout/tree/coop-2.0) |
+| 0.1.0 | F4Multiplayer commit `0bc9d14` | [`coop`](https://github.com/skitzellez/coop-fallout/tree/coop) |
 
-## Added
-- `coop/`: launchers, installer and test scripts for split-screen and network play
-- `docs/coop/`: known issues, testing summary, controller check, build notes
-- `README.md` rewritten; the original is `docs/UPSTREAM-README.md`
+Every changed file of 2.1:
+[compare it with F4Multiplayer 0.38.0](https://github.com/skitzellez/coop-fallout/compare/11918537d3...coop-2.1).
 
-The full history of every change is in this repository's commits.
+## Added in 2.1
+- Weather with a forecast, starry nights, northern lights, rainbows, sun halos and a tornado
+- Waking up in a town after giving up, and the smoother picture option
+- Spoken lines heard once, figures that shake held still, a clean quit
+
+## Added in 2.0
+- Health bars over friends, Stimpaks for a friend, controller shortcuts
+- Full XP for both players, a message when a friend accepts a quest
+- A downed player who doesn't die while a friend is alive
+- Split screen on one PC, and the installer and launchers in `coop/`
