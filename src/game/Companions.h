@@ -37,6 +37,13 @@ namespace Companions
 	// player in a cell. Read otherwise, they can come back empty.
 	[[nodiscard]] bool AliasesReadable();
 
+	// Whether nobody walks with our player: both aliases are empty, the refused companion's too, and a new one can be taken
+	// now (our game runs, our player is in no conversation with them). Check AliasesReadable first.
+	[[nodiscard]] bool SlotsFree();
+
+	// Who the DogmeatCompanion alias holds now, 0 for nobody: a dog made at run time too (List and the reports leave those out).
+	[[nodiscard]] std::uint32_t InDogmeatSlot();
+
 	// Whether our Followers aliases hold the NPC now (read now; any session or none; check AliasesReadable first).
 	[[nodiscard]] bool Follows(std::uint32_t a_refId);
 

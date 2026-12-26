@@ -235,6 +235,9 @@ namespace Text
 		// --- Companions: one owner each ---
 		{ "companion.theirs", "{npc} is {player}'s companion" },
 		{ "companion.someone", "another player" },
+		{ "dog.name", "Silver" },
+		{ "dog.new", "This is Silver. He is your own dog now and does all that Dogmeat does." },
+		{ "dog.back", "Silver is back with you" },
 		{ "attack.under", "{place} is under attack" },
 		{ "attack.defended", "{place} was defended" },
 		{ "attack.lost", "{place} wasn't defended" },

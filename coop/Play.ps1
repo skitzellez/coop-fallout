@@ -1,11 +1,17 @@
 # COOP Fallout: starts Fallout 4 with co-op. Co-op characters are kept in their own save folder, apart from your other saves.
 #   -NormalSaves: play co-op with your ordinary saves instead.
-param([switch]$NormalSaves)
+#   -NoUpdate: start without looking for a new version.
+param([switch]$NormalSaves, [switch]$NoUpdate)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $game = Find-Fallout4
 $docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Fallout4'
 if (Get-Process Fallout4 -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited }) { throw 'Fallout 4 is already running.' }
+# A new version, when there is one, is installed first, and its own Play goes on.
+if (-not $NoUpdate -and (& (Join-Path $PSScriptRoot 'Update.ps1') | Select-Object -Last 1) -eq $true) {
+    & (Join-Path $PSScriptRoot 'Play.ps1') -NormalSaves:$NormalSaves -NoUpdate
+    return
+}
 if (-not (Test-Path (Join-Path $game 'Data\F4SE\Plugins\F4Multiplayer.dll'))) { throw "Co-op is not installed on this PC yet. Run '1 - Install' first." }
 if (Test-Path (Join-Path $docs 'F4SE\coop-display-backup')) { & (Join-Path $PSScriptRoot 'SplitScreen.ps1') -Restore }
 Wait-Steam

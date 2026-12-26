@@ -43,6 +43,7 @@
 #include "game/RollHook.h"
 #include "game/Rolls.h"
 #include "game/SaveGuard.h"
+#include "game/SecondDogRules.h"
 #include "game/SessionDeaths.h"
 #include "game/SettlerSpawns.h"
 #include "game/SpawnBook.h"
@@ -2066,13 +2067,14 @@ namespace Spawns
 		}
 
 		// A base we place copies from: an NPC, and not a unique one (a second of a named character) or a stand-in's.
+		// Dogmeat's record is: one made at run time is a friend's second dog (SecondDogRules.h), Dogmeat himself is a plugin's.
 		// A unique one is allowed for an encounter's actor (a_uniqueOk): the named characters random encounters create (a
 		// trader, an impersonator, an escaped synth) are in our world only through our own run of that encounter, which
 		// Encounters stops, or OwnMadeNpcAt stands for.
 		bool BaseOk(std::uint32_t a_base, bool a_uniqueOk)
 		{
 			const auto npc = RE::TESForm::GetFormByID<RE::TESNPC>(a_base);
-			return npc && (a_uniqueOk || !npc->IsUnique()) && !RemotePlayers::IsStandInBase(a_base);
+			return npc && (a_uniqueOk || !npc->IsUnique() || a_base == SecondDogRules::DOGMEAT_BASE) && !RemotePlayers::IsStandInBase(a_base);
 		}
 
 		// Somebody here is in our copy of a friend's frame (our player, getting in or in it, or anyone else of ours), or it

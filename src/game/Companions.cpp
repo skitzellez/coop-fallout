@@ -10,6 +10,8 @@
 #include "game/Papyrus.h"
 #include "game/QuestSync.h"
 #include "game/RemotePlayers.h"
+#include "game/SecondDog.h"
+#include "game/SecondDogRules.h"
 #include "game/SessionDeaths.h"
 #include "game/Story.h"
 
@@ -253,7 +255,8 @@ namespace Companions
 			if (!RemotePlayers::Has(a_owner)) {
 				return CompanionRules::OwnerAt::kGone;
 			}
-			if (CompanionRules::OwnerBesideCopy(PlaceOfPlayer(a_owner), PlaceOf(LoadedActor(a_id)))) {
+			// Dogmeat goes at once, wherever his owner is: our player gets a dog of their own in his place (SecondDog.h).
+			if (a_id == SecondDogRules::DOGMEAT || CompanionRules::OwnerBesideCopy(PlaceOfPlayer(a_owner), PlaceOf(LoadedActor(a_id)))) {
 				return CompanionRules::OwnerAt::kBeside;
 			}
 			if (waiting.size() < 64 && waiting.insert(a_id).second) {
@@ -492,7 +495,11 @@ namespace Companions
 		const auto dropsBefore = book.RestoresDropped();
 		if (const auto due = book.DueRestore(now, aliasesEmpty)) {
 			const auto actor = LoadedActor(due->id);
-			if (!GameStop::Now() && actor && !Busy(actor) && Up(actor)) {
+			if (SecondDog::Asked()) {
+				// Our player asked for a dog and gets one of their own (SecondDog.h): the companion that made room for it stays dismissed.
+				REX::INFO("Companions: {:08X} ({}) is not recruited again: a second dog comes in Dogmeat's place", due->id, LogNameOf(due->id));
+				book.Restoring();
+			} else if (!GameStop::Now() && actor && !Busy(actor) && Up(actor)) {
 				if (Restore(quest, actor, due->slot)) {
 					REX::INFO("Companions: {:08X} ({}) recruited again by {}: our recruit of {:08X} ({}) took its place and was refused", due->id, LogNameOf(due->id), RestoreCallName(due->slot),
 						due->refused, LogNameOf(due->refused));
@@ -511,7 +518,12 @@ namespace Companions
 			}
 			waiting.erase(due->id);
 			if (due->attempt == 1) {  // the notice goes as the copy leaves, not at the refusal
-				Hud::Notify(Text::Format("companion.theirs", { { "player", PlayerName(book.OwnerOf(due->id).value_or(0)) }, { "npc", NameOf(due->id) } }));
+				if (due->id != SecondDogRules::DOGMEAT || !SecondDog::Chosen()) {  // it was not him our player asked, but their own
+					Hud::Notify(Text::Format("companion.theirs", { { "player", PlayerName(book.OwnerOf(due->id).value_or(0)) }, { "npc", NameOf(due->id) } }));
+				}
+				if (due->id == SecondDogRules::DOGMEAT) {
+					SecondDog::Ask();
+				}
 			}
 			// An NPC the aliases hold but the game can't find counts as a try: the aliases say otherwise next look, or it is given up on.
 			if (actor && Dismiss(quest, actor, due->slot)) {
@@ -604,6 +616,19 @@ namespace Companions
 	{
 		const auto owner = book.OwnerOf(a_refId);
 		return Follows(a_refId) && (!owner || *owner == NpcSync::LocalPlayer());
+	}
+
+	bool SlotsFree()
+	{
+		const auto quest = FindAliases() ? FollowersQuest() : nullptr;
+		return quest && !GameStop::Now() && !Aliased(quest, aliasIds.companion) && !Aliased(quest, aliasIds.dogmeat);
+	}
+
+	std::uint32_t InDogmeatSlot()
+	{
+		const auto quest = FindAliases() ? FollowersQuest() : nullptr;
+		const auto dog = quest ? Aliased(quest, aliasIds.dogmeat) : nullptr;
+		return dog ? dog->GetFormID() : 0;
 	}
 
 	RE::Actor* Following()

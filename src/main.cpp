@@ -66,6 +66,7 @@
 #include "NestedPump.h"
 #include "Startup.h"
 #include "game/SaveGuard.h"
+#include "game/SecondDog.h"
 #include "game/SettlementAttacks.h"
 #include "game/SettlementGoals.h"
 #include "game/Sneaking.h"
@@ -973,6 +974,10 @@ namespace
 			if (a_onMain) {
 				PERF_SCOPE("UiHealthHud");
 				UiHealthHud::Frame();
+			}
+			if (a_onMain) {
+				PERF_SCOPE("SecondDog");
+				SecondDog::Frame();  // the silver coat, in a session or not, and the dog that was asked for
 			}
 			{
 				PERF_SCOPE("RealTime");

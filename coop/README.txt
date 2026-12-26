@@ -1,4 +1,4 @@
-COOP FALLOUT 2.1
+COOP FALLOUT 2.2
 Two players (or more) in one Fallout 4 world.
 
 WHAT YOU NEED
@@ -20,6 +20,11 @@ PLAY ON TWO PCs
    Without two Steam accounts: Player 1 hosts and turns on joining by address in Host controls.
    Player 2 chooses Join by address and types Player 1's address. Player 1 lets them in.
 
+UPDATES
+"2 - Play Co-op" looks for a new version on our GitHub page each time, installs it and starts the game.
+Both PCs need the same version, so both of you start with it. No internet: the game starts as it is.
+To turn it off, make a file named "no updates.txt" beside "2 - Play Co-op".
+
 PLAY ON ONE PC (SPLIT SCREEN)
 Double-click "3 - Split Screen". Player 1 is on top, Player 2 below.
 Player 1 loads a character first. Player 2 loads theirs and joins by itself.
@@ -29,6 +34,10 @@ WHAT YOU SEE
 - Your friend's own face, hair, body and gear
 - Their name and health bar over their head: green, yellow, red, and DOWN when they need help
 - Where they are: a marker on the compass and on the map
+
+A DOG FOR EACH OF YOU
+Dogmeat goes with whoever takes him first. When the other one asks him to come along, a dog of their own comes instead:
+Silver, with a silver coat. He does all that Dogmeat does, stays theirs, and both of you see him.
 
 WEATHER AND NIGHT SKY
 - The host's sky is everyone's sky. A forecast runs by itself: fair days, then a front that builds up, breaks and clears,

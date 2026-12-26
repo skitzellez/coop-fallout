@@ -494,6 +494,9 @@ TEST("text: every English key is unique and gives the literal the mod showed bef
 		{ "down.helping", { { "player", "Sam" } }, "Helping Sam up..." },
 		{ "down.helped", { { "player", "Sam" } }, "You helped Sam up" },
 		{ "down.helped_you", { { "player", "Sam" } }, "Sam helped you up" },
+		{ "dog.name", {}, "Silver" },
+		{ "dog.new", {}, "This is Silver. He is your own dog now and does all that Dogmeat does." },
+		{ "dog.back", {}, "Silver is back with you" },
 		{ "companion.theirs", { { "player", "Sam" }, { "npc", "Dogmeat" } }, "Dogmeat is Sam's companion" },
 		{ "companion.someone", {}, "another player" },
 		{ "attack.under", { { "place", "Sanctuary" } }, "Sanctuary is under attack" },
@@ -1235,7 +1238,7 @@ TEST("text: every language file holds only the mod's keys, with the placeholders
 		}
 		// Whole files: a missing key would show in English in the middle of a translated game.
 		// The names of our own weathers are in English for everyone, by choice.
-		static const std::set<std::string, std::less<>> ENGLISH_ONLY{ "menu.smoother", "menu.smoother_what", "menu.starry", "menu.starry_what", "menu.weather_real", "menu.weather_partly", "menu.weather_haze", "menu.weather_groundfog", "menu.weather_densefog", "menu.weather_smoke", "menu.weather_heat", "menu.weather_cold", "menu.weather_redsky", "menu.weather_windy", "menu.weather_drizzle", "menu.weather_showers", "menu.weather_downpour", "menu.weather_thunder", "menu.weather_hurricane", "menu.weather_drystorm", "menu.weather_icerain", "menu.weather_sleet", "menu.weather_hail", "menu.weather_thundersnow", "menu.weather_blowing", "menu.weather_dust", "menu.weather_sandwall", "menu.weather_ash", "menu.weather_radsnow", "menu.weather_aurora", "menu.weather_rainbow", "menu.weather_tornado" };
+		static const std::set<std::string, std::less<>> ENGLISH_ONLY{ "dog.name", "dog.new", "dog.back", "menu.smoother", "menu.smoother_what", "menu.starry", "menu.starry_what", "menu.weather_real", "menu.weather_partly", "menu.weather_haze", "menu.weather_groundfog", "menu.weather_densefog", "menu.weather_smoke", "menu.weather_heat", "menu.weather_cold", "menu.weather_redsky", "menu.weather_windy", "menu.weather_drizzle", "menu.weather_showers", "menu.weather_downpour", "menu.weather_thunder", "menu.weather_hurricane", "menu.weather_drystorm", "menu.weather_icerain", "menu.weather_sleet", "menu.weather_hail", "menu.weather_thundersnow", "menu.weather_blowing", "menu.weather_dust", "menu.weather_sandwall", "menu.weather_ash", "menu.weather_radsnow", "menu.weather_aurora", "menu.weather_rainbow", "menu.weather_tornado" };
 		for (const auto& [key, ignored] : placeholders) {
 			if (!table.contains(key) && !ENGLISH_ONLY.contains(key)) {
 				Test::Fail(__FILE__, __LINE__, std::format("{}: lacks the key '{}'", name, key));

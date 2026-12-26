@@ -1,5 +1,5 @@
-# Builds the folder both PCs install from: Make-Package.ps1 -Out <folder> [-Downloads <folder with F4SE and the Address Library>]
-param([Parameter(Mandatory)][string]$Out, [string]$Downloads = '')
+# Builds the folder both PCs install from: Make-Package.ps1 -Out <folder> -Version <2.2.0> [-Downloads <folder with F4SE and the Address Library>]
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version, [string]$Downloads = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 if (Test-Path $Out) { throw "$Out is already there. Choose a new folder." }
@@ -13,8 +13,9 @@ Copy-Item "$root\dist\about.txt" "$plugins\F4Multiplayer"
 Copy-Item "$root\dist\RELEASE-0.38.0.md" "$plugins\F4Multiplayer\release-notes.md"
 Copy-Item "$root\dist\data\*" (Join-Path $Out 'files\Data') -Recurse -Force  # the snow's flakes
 foreach ($m in 'MPMenu', 'PingHud', 'TalkHud', 'HealthHud') { Copy-Item "$root\dist\movies\$m.swf" $movies }
-foreach ($s in 'Common.ps1', 'Install.ps1', 'Play.ps1', 'SplitScreen.ps1') { Copy-Item "$PSScriptRoot\$s" "$Out\tools" }
+foreach ($s in 'Common.ps1', 'Install.ps1', 'Play.ps1', 'Update.ps1', 'SplitScreen.ps1') { Copy-Item "$PSScriptRoot\$s" "$Out\tools" }
 Copy-Item "$PSScriptRoot\README.txt" $Out
+[IO.File]::WriteAllText("$((Resolve-Path $Out).Path)\tools\version.txt", $Version)
 Copy-Item "$root\LICENSE" "$Out\LICENSE.txt"
 Copy-Item "$root\EXCEPTIONS" "$Out\LICENSE-EXCEPTIONS.txt"
 if ($Downloads) { Copy-Item "$Downloads\f4se_0_07_09*.7z", "$Downloads\AddressLibrary*.zip" "$Out\downloads" }
