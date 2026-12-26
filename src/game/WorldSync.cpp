@@ -2107,6 +2107,14 @@ namespace WorldSync
 		public:
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent& a_event, RE::BSTEventSource<RE::TESEquipEvent>*) override
 			{
+				// Every weapon our player takes in hand or puts away: a quick slot that gave another weapon is told apart from
+				// one we showed wrong by it (a friend's shotgun came up as a baton, 2026-12-25).
+				if (a_event.actor && a_event.actor->IsPlayerRef()) {
+					const auto form = RE::TESForm::GetFormByID(a_event.baseObject);
+					if (form && form->Is(RE::ENUM_FORM_ID::kWEAP)) {
+						REX::INFO("Equipment: our player {} {:08X}", a_event.equipped ? "took in hand" : "put away", a_event.baseObject);
+					}
+				}
 				if (a_event.equipped && a_event.actor && a_event.actor->IsPlayerRef()) {
 					Drops::OnEquipped(a_event.baseObject);
 				}

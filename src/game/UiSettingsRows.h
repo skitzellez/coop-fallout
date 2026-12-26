@@ -120,10 +120,15 @@ namespace UiSettingsRows
 	inline constexpr std::array<Option, 8> GROUP_DIFFICULTY{ { { "0", "menu.off" }, { "10" }, { "25" }, { "50" }, { "75" }, { "100" }, { "150" }, { "200" } } };
 	inline constexpr std::array<Option, 7> CATCH_UP_XP{ { { "0", "menu.off" }, { "5" }, { "10" }, { "20" }, { "30" }, { "50" }, { "100" } } };
 	inline constexpr std::array<Option, 5> XP_SHARE{ { { "0", "menu.off" }, { "0.25" }, { "0.5" }, { "0.75" }, { "1" } } };
+	inline constexpr std::array<Option, 2> SMOOTHER{ { { "0", "menu.off" }, { "75", "menu.on" } } };
 	inline constexpr std::array<Option, 6> VOICE_RANGE{ { { "0", "menu.everywhere" }, { "20" }, { "40" }, { "60" }, { "100" }, { "200" } } };
 	inline constexpr std::array<Option, 6> VOICE_VOLUME{ { { "25" }, { "50" }, { "75" }, { "100" }, { "125" }, { "150" } } };
 	inline constexpr std::array<Option, 5> RADIO_VOLUME{ { { "0", "menu.off" }, { "25" }, { "50" }, { "75" }, { "100" } } };
 	inline constexpr std::array<Option, 7> MAP_SCALE{ { { "0.5" }, { "0.75" }, { "1" }, { "1.25" }, { "1.5" }, { "2" }, { "3" } } };
+	inline constexpr std::array<Option, 37> WEATHER{ { { "game", "menu.weather_game" }, { "real", "menu.weather_real" }, { "clear", "menu.weather_clear" }, { "overcast", "menu.weather_overcast" }, { "fog", "menu.weather_fog" }, { "rain", "menu.weather_rain" }, { "radstorm", "menu.weather_radstorm" }, { "light", "menu.weather_light" }, { "snow", "menu.weather_snow" }, { "blizzard", "menu.weather_blizzard" },
+		{ "partly", "menu.weather_partly" }, { "haze", "menu.weather_haze" }, { "groundfog", "menu.weather_groundfog" }, { "densefog", "menu.weather_densefog" }, { "smoke", "menu.weather_smoke" }, { "heat", "menu.weather_heat" }, { "cold", "menu.weather_cold" }, { "redsky", "menu.weather_redsky" }, { "windy", "menu.weather_windy" }, { "drizzle", "menu.weather_drizzle" }, { "showers", "menu.weather_showers" }, { "downpour", "menu.weather_downpour" }, { "thunder", "menu.weather_thunder" }, { "hurricane", "menu.weather_hurricane" }, { "drystorm", "menu.weather_drystorm" }, { "icerain", "menu.weather_icerain" }, { "sleet", "menu.weather_sleet" }, { "hail", "menu.weather_hail" }, { "thundersnow", "menu.weather_thundersnow" }, { "blowing", "menu.weather_blowing" }, { "dust", "menu.weather_dust" }, { "sandwall", "menu.weather_sandwall" }, { "ash", "menu.weather_ash" }, { "radsnow", "menu.weather_radsnow" }, { "aurora", "menu.weather_aurora" }, { "rainbow", "menu.weather_rainbow" }, { "tornado", "menu.weather_tornado" } } };
+	inline constexpr std::array<Option, 4> SNOW{ { { "off", "menu.off" }, { "rare", "menu.snow_rare" }, { "sometimes", "menu.snow_sometimes" }, { "often", "menu.snow_often" } } };
+	inline constexpr std::array<Option, 6> GIVE_UP_TOWN{ { { "nearest", "menu.town_nearest" }, { "sanctuary", nullptr, "Sanctuary" }, { "diamondcity", nullptr, "Diamond City" }, { "goodneighbor", nullptr, "Goodneighbor" }, { "bunkerhill", nullptr, "Bunker Hill" }, { "off", "menu.off" } } };
 	inline constexpr std::array<Option, 2> PLAYER_NAME{ { { "character", "menu.name_character" }, { "", "menu.name_steam" } } };
 	// The languages the mod ships, by the codes the ini's own comment names, each in its own words (and in English where
 	// the game's font may lack the letters).
@@ -155,12 +160,13 @@ namespace UiSettingsRows
 	}
 
 	// clang-format off
-	inline constexpr std::array<Row, 69> ROWS{ {
+	inline constexpr std::array<Row, 74> ROWS{ {
 		// --- Settings: the player's own ---
 		{ "menu.friend_faces", "menu.friend_faces_what", "bFriendFaces", Page::kSeeing, Applies::kNextSession, ON_OFF },
 		{ "menu.grenade_in_hand", "menu.grenade_in_hand_what", "bGrenadeInHand", Page::kSeeing, Applies::kNow, ON_OFF },
 		{ "menu.shot_trails", "menu.shot_trails_what", "bFriendShotTrails", Page::kSeeing, Applies::kNow, ON_OFF },
 		{ "menu.health_bars", "menu.health_bars_what", "bHealthBars", Page::kSeeing, Applies::kNow, ON_OFF },
+		{ "menu.starry", "menu.starry_what", "bStarryNights", Page::kSeeing, Applies::kNextStart, ON_OFF },
 		{ "menu.compass_markers", "menu.compass_markers_what", "bCompassMarkers", Page::kSeeing, Applies::kNow, ON_OFF },
 		{ "menu.friends_on_map", "menu.friends_on_map_what", "bFriendsOnMap", Page::kSeeing, Applies::kNow, ON_OFF },
 		{ "menu.friends_on_map_names", "menu.friends_on_map_names_what", "bFriendsOnMapNames", Page::kSeeing, Applies::kNow, ON_OFF },
@@ -192,10 +198,13 @@ namespace UiSettingsRows
 		{ "menu.shared_radiants", "menu.shared_radiants_what", "bSharedRadiants", Page::kSharing, Applies::kNow, ON_OFF },
 		{ "menu.share_map", "menu.share_map_what", "bShareMap", Page::kSharing, Applies::kNow, ON_OFF },
 		{ "menu.sync_time", "menu.sync_time_what", "bSyncTime", Page::kSharing, Applies::kNow, ON_OFF },
+		{ "menu.weather", "menu.weather_what", "sWeather", Page::kSharing, Applies::kNow, WEATHER },
+		{ "menu.snow", "menu.snow_what", "sSnow", Page::kSharing, Applies::kNow, SNOW },
 		{ "menu.xp_share", "menu.xp_share_what", "fXpShare", Page::kSharing, Applies::kNow, XP_SHARE, "menu.unit_percent", 100,
 			[](const Config::Settings& a_s) { return detail::Number(a_s.xpShare); } },
 
 		{ "menu.controller_shortcuts", "menu.controller_shortcuts_what", "bControllerShortcuts", Page::kGame, Applies::kNow, ON_OFF },
+		{ "menu.give_up_town", "menu.give_up_town_what", "sGiveUpTown", Page::kGame, Applies::kNow, GIVE_UP_TOWN },
 		{ "menu.fast_loading", "menu.fast_loading_what", "bFastLoading", Page::kGame, Applies::kNow, ON_OFF },
 		{ "menu.run_in_background", "menu.run_in_background_what", "bRunInBackground", Page::kGame, Applies::kNow, ON_OFF },
 		{ "menu.force_relay", "menu.force_relay_what", "bForceSteamRelay", Page::kGame, Applies::kNextSession, ON_OFF },
@@ -205,6 +214,7 @@ namespace UiSettingsRows
 			[](const Config::Settings& a_s) { return a_s.language; } },
 		// [beta]: shadow mode only, so it logs and applies nothing. QuestClassifierGame::OnGameLoaded reads it at each game
 		// loaded and runs once a start of the game: turned on, it judges at the next load.
+		{ "menu.smoother", "menu.smoother_what", "iFrameRate", Page::kGame, Applies::kNow, SMOOTHER },
 		{ "menu.beta_quest_classifier", "menu.beta_quest_classifier_what", "bQuestClassifierShadow", Page::kGame, Applies::kNextLoad, ON_OFF },
 
 		// --- Session options: the rules of a session the player hosts ---

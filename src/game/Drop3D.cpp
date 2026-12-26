@@ -24,7 +24,9 @@ namespace Drop3D
 		constexpr std::uint32_t LOG_MOST = 300;
 
 		// Roots held through the engine's next task drain (Hold), with the frame of ours each was held in.
-		std::vector<std::pair<RE::NiPointer<RE::NiAVObject>, std::uint64_t>> held;
+		// Never destroyed: a game quit within those frames would let go of them as our DLL unloads, with the engine's renderer
+		// and Havok gone, and BSFadeNode's destructor ended the quit in abort() (three crash reports of 2026-12-25).
+		auto&         held = *new std::vector<std::pair<RE::NiPointer<RE::NiAVObject>, std::uint64_t>>();
 		std::uint64_t frames = 0;
 		std::uint32_t heldEver = 0;
 		std::uint32_t heldMost = 0;

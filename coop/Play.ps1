@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $game = Find-Fallout4
 $docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Fallout4'
-if (Get-Process Fallout4 -ErrorAction SilentlyContinue) { throw 'Fallout 4 is already running.' }
+if (Get-Process Fallout4 -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited }) { throw 'Fallout 4 is already running.' }
 if (-not (Test-Path (Join-Path $game 'Data\F4SE\Plugins\F4Multiplayer.dll'))) { throw "Co-op is not installed on this PC yet. Run '1 - Install' first." }
 if (Test-Path (Join-Path $docs 'F4SE\coop-display-backup')) { & (Join-Path $PSScriptRoot 'SplitScreen.ps1') -Restore }
 Wait-Steam

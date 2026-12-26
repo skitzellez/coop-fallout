@@ -186,6 +186,12 @@ namespace MapShare
 		ApplyNow(a_found);
 	}
 
+	bool Found(std::uint32_t a_marker)
+	{
+		const auto flags = Flags(a_marker);
+		return flags && (*flags & MapFlags::CAN_TRAVEL) != 0;
+	}
+
 	bool TakeNewFrom(std::uint32_t a_player)
 	{
 		constexpr auto LASTS = 60s;  // their XP comes some seconds after the place

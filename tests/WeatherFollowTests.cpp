@@ -328,6 +328,18 @@ TEST("weather range: same region in, another out; a move holds EDGE_HOLD first")
 	CHECK(r.Update(0x100, 0x100, far, T0 + 19s) == true);
 }
 
+TEST("weather range: a weather the host's mod picks is the whole land's, but for the Glowing Sea")
+{
+	WeatherFollow::Range r;
+	const auto far = 100.0f * WeatherFollow::CELL_UNITS;
+	CHECK(r.Update(0x100, WeatherFollow::WHOLE_LAND, far, T0) == true);
+	CHECK(r.Update(0, WeatherFollow::WHOLE_LAND, far, T0 + 10s) == true);  // no region of ours read
+	CHECK(r.Update(WeatherFollow::GLOWING_SEA, WeatherFollow::WHOLE_LAND, 0.0f, T0 + 20s) == true);
+	CHECK(r.Update(WeatherFollow::GLOWING_SEA, WeatherFollow::WHOLE_LAND, 0.0f, T0 + 25s) == false);  // held 5 s
+	r.Forget();
+	CHECK(r.Update(WeatherFollow::GLOWING_SEA, WeatherFollow::GLOWING_SEA, far, T0 + 30s) == true);  // both in it
+}
+
 TEST("weather range: with no region on a side, by distance, entered within 3 cells and left past 4")
 {
 	using WeatherFollow::CELL_UNITS;

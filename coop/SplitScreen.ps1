@@ -25,7 +25,7 @@ function Restore-Display {
     'Your own display settings are back.'
 }
 if ($Restore) { Restore-Display; return }
-if (Get-Process Fallout4 -ErrorAction SilentlyContinue) { throw 'Fallout 4 is already running. Close it first.' }
+if (Get-Process Fallout4 -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited }) { throw 'Fallout 4 is already running. Close it first.' }
 Wait-Steam
 
 Add-Type @'
@@ -56,8 +56,8 @@ if (-not (Test-Path (Join-Path $game 'steam_appid.txt'))) { [IO.File]::WriteAllT
 # Each copy's own settings file. The mod adds every other setting at its default the first time.
 $plugins = Join-Path $game 'Data\F4SE\Plugins'
 $dev = if ($Test) { 'true' } else { 'false' }
-Set-Key (Join-Path $plugins 'F4Multiplayer.p1.ini') ([ordered]@{ bHost = 'true'; sTransport = 'enet'; sServerAddress = ''; iPort = '7779'; sPlayerName = 'character'; bVoiceChat = 'false'; bDevChannel = $dev; iDevChannelPort = '7791' })
-Set-Key (Join-Path $plugins 'F4Multiplayer.p2.ini') ([ordered]@{ bHost = 'false'; sTransport = 'enet'; sServerAddress = '127.0.0.1:7779'; iPort = '7779'; sPlayerName = 'character'; bVoiceChat = 'false'; bDevChannel = $dev; iDevChannelPort = '7792' })
+Set-Key (Join-Path $plugins 'F4Multiplayer.p1.ini') ([ordered]@{ bHost = 'true'; sTransport = 'enet'; sServerAddress = ''; iPort = '7779'; sPlayerName = 'character'; bVoiceChat = 'false'; bDevChannel = $dev; iDevChannelPort = '7821' })
+Set-Key (Join-Path $plugins 'F4Multiplayer.p2.ini') ([ordered]@{ bHost = 'false'; sTransport = 'enet'; sServerAddress = '127.0.0.1:7779'; iPort = '7779'; sPlayerName = 'character'; bVoiceChat = 'false'; bDevChannel = $dev; iDevChannelPort = '7822' })
 
 Get-ChildItem $f4se -Filter 'F4Multiplayer_p*.pid' -ErrorAction SilentlyContinue | ForEach-Object { [IO.File]::Delete($_.FullName) }
 $pads = @('', $Pad1, $Pad2)

@@ -8,7 +8,7 @@ $game = Find-Fallout4
 $data = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Fallout4\F4SE'
 New-Item -ItemType Directory -Force $data | Out-Null
 $list = Join-Path $data 'coop-installed.txt'
-if (Get-Process Fallout4 -ErrorAction SilentlyContinue) { throw 'Close Fallout 4 first.' }
+if (Get-Process Fallout4 -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited }) { throw 'Close Fallout 4 first.' }
 $installed = [System.Collections.Generic.List[string]]::new()
 if (Test-Path $list) { $installed.AddRange([string[]]@(Get-Content $list)) }
 

@@ -25,6 +25,7 @@
 #include "game/PuppetCombat.h"
 #include "game/Papyrus.h"
 #include "game/RealTime.h"
+#include "game/ShakeWatch.h"
 #include "game/SaveGuard.h"
 #include "game/StandInTime.h"
 #include "game/StandInMove.h"
@@ -300,6 +301,8 @@ namespace Puppets
 			// the move event is next sent again while it moves.
 			bool                                  wayBackward = false;
 			std::chrono::steady_clock::time_point wayRetell{};
+			ShakeWatch                            shake;  // shaking on the spot (ShakeWatch.h)
+			bool                                  calm = false;  // it shook: held still until its owner really walks
 			// puppetdrive move on (EngineDrive.h): what the engine's movement step did with it this frame (MoveStepHook), read
 			// and cleared by the update that follows it in the same actor job: moved it with our step (engineStepped, with
 			// engineFrame), or found it too far off its path to catch up with (engineSnap: the update puts it there).
@@ -923,7 +926,7 @@ namespace Puppets
 			// A draw or a holster while it moves sends nothing: the graph enters the other locomotion as iSyncIdleLocomotion
 			// says, moving (MoveSync::Drive).
 			const auto step = MoveSync::Drive(
-				a_puppet.moving, a_puppet.nextResync, motion.speed, now,
+				a_puppet.moving, a_puppet.nextResync, a_puppet.calm ? 0.0f : motion.speed, now,
 				[&](MoveSync::Event a_event) {
 					const auto names = MoveSync::NamesOf(a_event, sneaking && humanoid);
 					bool       taken = graph->NotifyAnimationGraphImpl(VariableName(names.first));
@@ -1074,7 +1077,10 @@ namespace Puppets
 			graph->SetGraphVariableFloat(pitchVar, motion.pitch);
 
 			{
-				std::uint32_t resyncs = 0;
+				std::uint32_t    resyncs = 0;
+				ShakeWatch::Seen shook;
+				bool             shakes = false;
+				bool             holds = false;
 				{
 					std::scoped_lock l{ lock };
 					if (const auto entry = Find(a_actor)) {
@@ -1083,6 +1089,8 @@ namespace Puppets
 						entry->resyncsTaken += step.resent != nullptr;
 						resyncs = entry->resyncsTaken;
 						entry->moving = moving;
+						shakes = entry->shake.Frame(a_actor->data.location.x, a_actor->data.location.y, moving, now, shook);
+						entry->calm = holds = entry->shake.Hold(motion.speed, now);
 						entry->gait = gait;
 						entry->gaitSpeed = gaitSpeed;
 						entry->walkPace = walkPace;
@@ -1101,6 +1109,13 @@ namespace Puppets
 							entry->sneakRetell = {};
 						}
 					}
+				}
+				if (shakes) {
+					REX::INFO("Puppets: {:08X} shakes on the spot (held still: {}): back on itself {} times and told to walk or stand {} times in 2 s (its owner's copy at {:.0f}, {:.0f} units off, flags {:02X}; "
+					          "weapon state {}, sit state {}, put right {} times)",
+						a_actor->GetFormID(), holds, shook.turns, shook.flips, motion.speed,
+						std::hypot(motion.position.x - a_actor->data.location.x, motion.position.y - a_actor->data.location.y), motion.flags, static_cast<int>(weaponState),
+						static_cast<int>(a_actor->DoGetSitSleepState()), resyncs);
 				}
 				if (step.setOffFound) {
 					// A set-off its graph refused and acted on all the same (MoveSync::SET_OFF_CHECK: the weapon-drawn relaxed
@@ -1342,6 +1357,8 @@ namespace Puppets
 			const bool defaultRan = defaultLoaded(process, a_actor);
 			finishDefault(a_actor, false);
 			const bool defaultAfter = defaultRequested();
+			// Left open, it is asked every frame, as the engine asks its own: with no request open the step only reads whether
+			// the graph allows an equip (ShouldHandleEquipNow, bEquipOk) and, if not, sets the flag again; it plays nothing.
 			const bool retry = notReady(process);
 			const bool weaponOpen = retry || weaponRequested(process);
 			const bool weaponRan = process->IsWeaponSubgraphFinishedLoading(*a_actor) || (retry && !weaponRequested(process));
@@ -1685,6 +1702,10 @@ namespace Puppets
 								step.errorZ = std::abs(off.z);
 							} else {
 								step = EngineDrive::Plan(found, target, eased, dt, swimming);
+								if (entry->calm && step.snap == EngineDrive::Snap::kNone && step.error < ShakeWatch::LEASH) {
+									step.delta = {};
+									step.velocity = {};
+								}
 							}
 							if (step.snap != EngineDrive::Snap::kNone) {
 								// Put on its path now, before the engine's step (below, outside the lock), and again by UpdateHook after

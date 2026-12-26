@@ -8,6 +8,7 @@
 #include "game/LineHold.h"
 #include "game/LineShare.h"
 #include "game/LineSounds.h"
+#include "game/LineTwins.h"
 #include "game/NpcSync.h"
 #include "game/QuestActors.h"
 #include "game/RemotePlayers.h"
@@ -46,11 +47,15 @@ namespace Conversations
 			std::uint64_t     key = 0;  // player id and speaker
 			std::string       text;
 			Clock::time_point at{};
+			std::uint32_t     actor = 0;  // our copy of the speaker
 		};
 
 		std::unordered_map<std::uint32_t, Speaking> speaking;  // what each actor said last frame
 		std::vector<std::vector<std::uint8_t>>      outgoing;
 		std::deque<Shown>                           shown;
+		LineTwins                                   ownLines;       // what our own copies said lately
+		std::uint32_t                               twinsSkipped = 0;  // friends' lines our copy had said itself a moment before
+		std::uint32_t                               twinsEnded = 0;    // friends' lines ended as our copy began the same one
 		std::uint32_t                               heard = 0;
 		std::uint32_t                               reported = 0;
 		std::uint32_t                               received = 0;
@@ -309,6 +314,22 @@ namespace Conversations
 			return std::nullopt;
 		}
 
+		void EndSound(Sounds::Entry& a_entry, Sounds::Why a_why);
+
+		// Our own copy of an NPC began a line: a friend's twin of it that is still sounding is ended, and one yet to come isn't said.
+		void OwnLine(std::uint32_t a_actor, const std::string& a_text)
+		{
+			const auto now = Clock::now();
+			ownLines.Said(a_actor, a_text, now);
+			for (const auto& entry : shown) {
+				if (entry.actor == a_actor && entry.text == a_text && lineSounds.EndTwin(entry.key, EndSound)) {
+					++twinsEnded;
+					REX::INFO("Conversations: {:08X} says here what a friend's game had it say {} ms ago: heard once ({} so)", a_actor,
+						std::chrono::duration_cast<std::chrono::milliseconds>(now - entry.at).count(), twinsEnded);
+				}
+			}
+		}
+
 		void Watch(RE::Actor* a_actor, bool a_isPlayer, bool a_connected, std::unordered_map<std::uint32_t, Speaking>& a_now)
 		{
 			const bool talking = a_actor->IsTalking();
@@ -319,6 +340,9 @@ namespace Conversations
 			const bool changed = before == speaking.end() || before->second.text != text;
 			if (talking && !text.empty() && (!wasTalking || changed)) {
 				++heard;
+				if (!a_isPlayer) {
+					OwnLine(id, text);
+				}
 				const auto speaker = Reportable(a_actor, a_isPlayer);
 				const auto recording = speaker ? RecordingOf(a_actor, a_isPlayer, text) : Recording{};
 				// A creature's line goes only with a recording our game has (one archive lookup, for creatures' lines alone).
@@ -562,7 +586,7 @@ namespace Conversations
 		{
 			const bool sounding = a_entry.handle.IsPlaying();
 			a_entry.handle.FadeOutAndRelease(VOICE_CUT_MS);
-			if (!sounding || a_why == Sounds::Why::kNext) {
+			if (!sounding || a_why == Sounds::Why::kNext || a_why == Sounds::Why::kTwin) {
 				return;
 			}
 			const bool tooLong = a_why == Sounds::Why::kTooLong;
@@ -897,11 +921,17 @@ namespace Conversations
 		}
 		const auto key = (static_cast<std::uint64_t>(a_line.playerId) << 32) | a_line.speaker;
 		const auto now = Clock::now();
+		// ... or said it a moment before the friend's did.
+		if (a_line.speaker != 0 && ownLines.Heard(actor->GetFormID(), a_line.text, now)) {
+			++twinsSkipped;
+			REX::INFO("Conversations: player {}'s line of {:08X} was said by our own copy a moment ago: heard once ({} so)", a_line.playerId, actor->GetFormID(), twinsSkipped);
+			return;
+		}
 		if (Throttled(key, a_line.text, now)) {
 			unsaid("the same line again, or too many lately");
 			return;
 		}
-		shown.push_back({ key, a_line.text, now });
+		shown.push_back({ key, a_line.text, now, actor->GetFormID() });
 		++displayed;
 		// The line is heard in the speaker's own recording, played as a plain 3D sound at our copy of
 		// them (a friend's own lines at their stand-in): whoever is close enough hears it, in a
@@ -942,6 +972,7 @@ namespace Conversations
 		TakeDownSubtitles();
 		outgoing.clear();
 		shown.clear();
+		ownLines.Clear();
 		lineSounds.EndAll([](Sounds::Entry& a_entry) { a_entry.handle.FadeOutAndRelease(VOICE_CUT_MS); });
 		cutLoggedAt.reset();
 		cutUnlogged = 0;
@@ -950,8 +981,8 @@ namespace Conversations
 
 	std::string Describe()
 	{
-		return std::format("conversations: heard={} reported={} placed={} received={} shown={} voiced={} unplaced={} missing={} unplayed={} subtitled={} timed={} noticed={} dropped={} up={} sounds={} cutLong={} cutCrowded={} held={}/{} {}",
-			heard, reported, placed, received, displayed, voiced, unplaced, missing, unplayed, subtitled, timed, noticed, dropped, subtitlesUp.size(), lineSounds.Kept(), cutLong,
+		return std::format("conversations: twinsSkipped={} twinsEnded={} heard={} reported={} placed={} received={} shown={} voiced={} unplaced={} missing={} unplayed={} subtitled={} timed={} noticed={} dropped={} up={} sounds={} cutLong={} cutCrowded={} held={}/{} {}",
+			twinsSkipped, twinsEnded, heard, reported, placed, received, displayed, voiced, unplaced, missing, unplayed, subtitled, timed, noticed, dropped, subtitlesUp.size(), lineSounds.Kept(), cutLong,
 			cutCrowded, held, heldDropped, Dialogue::Describe());
 	}
 

@@ -2,6 +2,7 @@
 
 #include "Config.h"
 #include "game/FastLoadCap.h"
+#include "game/FramePace.h"
 #include "game/MoveSync.h"
 
 #include <format>
@@ -86,6 +87,9 @@ namespace FastLoad
 		};
 
 		MenuWatcher watcher;
+
+		std::uint32_t engines = 0;  // the present interval as the engine set it
+		std::uint32_t pace = 0;     // as we last left it (FramePace)
 	}
 
 	void Install()
@@ -108,6 +112,19 @@ namespace FastLoad
 		const auto renderer = RE::BSGraphics::GetRendererData();
 		if (!renderer) {
 			return;
+		}
+		// The player's frame rate, while no loading screen has vsync off: the engine's own number is what was there first.
+		if (!a_loading && !cap.Off() && renderer->presentInterval != 0) {
+			if (renderer->presentInterval != pace) {
+				engines = renderer->presentInterval;  // the engine's, or another mod's since
+			}
+			const auto want = FramePace::Interval(Config::Get().frameRate, RefreshRate(), engines);
+			if (want != 0 && want != renderer->presentInterval) {
+				REX::INFO("FastLoad: a frame is shown for {} refreshes of the {} Hz screen now ({} frames a second at most; the game's own choice was {})", want, RefreshRate(),
+					RefreshRate() / want, engines);
+				renderer->presentInterval = want;
+			}
+			pace = want;
 		}
 		if (keeper.Tick(renderer->presentInterval, a_loading || cap.Off(), now) && MoveSync::Loggable(keeper.OffAgain())) {
 			REX::WARN("FastLoad: vsync was turned off again after the loading screen closed (another mod that turns it off for loading screens?): left as it is ({} so far)",

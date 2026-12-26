@@ -269,6 +269,8 @@ namespace NpcSync
 		// others dress their copies the same.
 		constexpr auto                                                GEAR_INTERVAL = 1s;
 		Clock::time_point                                             nextGear{};
+		constexpr auto                                                PARTS_INTERVAL = 150ms;  // between the parts of one robot under way
+		Clock::time_point                                             nextParts{};
 		constexpr auto                                                SEAT_INTERVAL = 250ms;  // how often the seats of the NPCs we run are looked at (WatchSeats)
 		Clock::time_point                                             nextSeats{};
 		std::unordered_map<std::uint32_t, Protocol::NpcEquipment>      sentGear;   // owned NPCs: what was last reported
@@ -3910,6 +3912,13 @@ namespace NpcSync
 		if (now >= nextSeats) {
 			nextSeats = now + SEAT_INTERVAL;
 			WatchSeats(now);
+		}
+		// A robot half built goes on as soon as its last part is on: each part makes its whole body anew, and at one a second it
+		// flickered for 3 to 7 s (2026-12-25).
+		if (modCall && now >= nextParts && now < nextGear) {
+			nextParts = now + PARTS_INTERVAL;
+			TakeModAnswers(now);
+			ApplyActorMods(now);
 		}
 		if (now >= nextGear) {
 			nextGear = now + GEAR_INTERVAL;

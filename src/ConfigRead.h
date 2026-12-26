@@ -4,6 +4,8 @@
 #include "Config.h"
 #include "SessionLevel.h"
 #include "StorySetting.h"
+#include "game/SnowRules.h"
+#include "game/TownRules.h"
 
 #include <algorithm>
 #include <charconv>
@@ -280,12 +282,34 @@ namespace Config
 				a_settings.fastLoading = detail::ParseBool(value);
 			} else if (key == "iFastLoadingSeconds") {
 				detail::ParseInt(value, a_settings.fastLoadingSeconds);
+			} else if (key == "iFrameRate") {
+				detail::ParseInt(value, a_settings.frameRate);
 			} else if (key == "bRunInBackground") {
 				a_settings.runInBackground = detail::ParseBool(value);
 			} else if (key == "bCompassMarkers") {
 				a_settings.compassMarkers = detail::ParseBool(value);
 			} else if (key == "bHealthBars") {
 				a_settings.healthBars = detail::ParseBool(value);
+			} else if (key == "bStarryNights") {
+				a_settings.starryNights = detail::ParseBool(value);
+			} else if (key == "sSnow") {
+				if (SnowRules::ChanceOf(value)) {
+					a_settings.snow = value;
+				} else {
+					a_say(true, std::format("Config: sSnow = '{}' is none of off, rare, sometimes or often; it stays {}", value, a_settings.snow));
+				}
+			} else if (key == "sWeather") {
+				if (SnowRules::ChoiceOf(value)) {
+					a_settings.weather = value;
+				} else {
+					a_say(true, std::format("Config: sWeather = '{}' is none of the weathers the settings file names; it stays {}", value, a_settings.weather));
+				}
+			} else if (key == "sGiveUpTown") {
+				if (TownRules::Known(value)) {
+					a_settings.giveUpTown = value;
+				} else {
+					a_say(true, std::format("Config: sGiveUpTown = '{}' is none of nearest, sanctuary, diamondcity, goodneighbor, bunkerhill or off; it stays {}", value, a_settings.giveUpTown));
+				}
 			} else if (key == "bControllerShortcuts") {
 				a_settings.controllerShortcuts = detail::ParseBool(value);
 			} else if (key == "bTalkHud") {

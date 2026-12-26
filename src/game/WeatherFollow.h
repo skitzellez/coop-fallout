@@ -227,6 +227,11 @@ namespace WeatherFollow
 	// edge (a cell of one region, a cell of the other) doesn't switch the weather back and forth.
 	inline constexpr Clock::duration EDGE_HOLD = std::chrono::seconds{ 5 };
 
+	// What the host says for its region while its mod picks its weather (Snow: the forecast, or one picked by hand): no
+	// region's then, but the whole land's, but for the Glowing Sea, which keeps its own.
+	inline constexpr std::uint32_t WHOLE_LAND = 0xFFFFFFFF;
+	inline constexpr std::uint32_t GLOWING_SEA = 0x000E50AF;  // its region
+
 	// Whether we are in the host's weather region (in its land, both outside: WorldClock checks that first).
 	class Range
 	{
@@ -236,7 +241,9 @@ namespace WeatherFollow
 		bool Update(std::uint32_t a_ours, std::uint32_t a_host, float a_distance, Clock::time_point a_now)
 		{
 			bool in = false;
-			if (a_ours != 0 && a_host != 0) {
+			if (a_host == WHOLE_LAND) {
+				in = a_ours != GLOWING_SEA;
+			} else if (a_ours != 0 && a_host != 0) {
 				in = a_ours == a_host;
 			} else {
 				in = a_distance <= (known && with ? LEAVE_DISTANCE : FOLLOW_DISTANCE);  // no number: out

@@ -9,9 +9,12 @@
 #include "game/GameStop.h"
 #include "game/Hotkeys.h"
 #include "game/Hud.h"
+#include "game/MapShare.h"
 #include "game/OpenMenus.h"
+#include "game/Party.h"
 #include "game/RemotePlayers.h"
 #include "game/SafeSpots.h"
+#include "game/TownRules.h"
 #include "game/InputLayers.h"
 #include "game/HookChain.h"
 #include "game/UiKeyNames.h"
@@ -32,6 +35,8 @@ namespace Downed
 		using BoolFlag = RE::Actor::BOOL_FLAGS;
 
 		constexpr auto  GIVE_UP_HOLD = 1s;
+		TownRules::Trip                 townTrip;      // given up: on the way to a town
+		std::optional<TownRules::Point> lastOutside;   // where our player last was in the open, in the Commonwealth's count
 		constexpr std::uint32_t DEFAULT_GIVE_UP_KEY = 0x76;  // F7, when the teleport key is off
 
 		std::atomic<bool> essential{ false };  // we made the player's character essential (atomic: the condition hook reads it on any thread)
@@ -793,6 +798,9 @@ namespace Downed
 				Hud::Notify(Text::Format(self.MayCrawl() ? "down.went_down_crawl" : "down.went_down", { { "key", GiveUpKey() } }));
 				// A death loads the newest save, which in a session can be many minutes old: said before it happens.
 				const auto seconds = a_step.wentDown ? std::chrono::duration_cast<std::chrono::seconds>(self.GetRules().bleedOut).count() : self.BleedOutSecondsLeft(Clock::now());
+				if (self.GetRules().comesBack && Config::Get().giveUpTown != TownRules::OFF) {
+					Hud::Notify(Text::Format("down.give_up_town", { { "key", GiveUpKey() } }));
+				}
 				Hud::Notify(Text::Format(self.GetRules().comesBack ? "down.comes_back" : AutoSaveRules::DeathWarning({ .wentDown = true }), { { "n", seconds } }));
 			}
 			if (a_step.tellEverybody) {
@@ -898,6 +906,57 @@ namespace Downed
 			} else {
 				REX::INFO("Downed: nobody is left in the session to help: up again where we lie (no safe spot), no save loaded");
 				Hud::Notify(Text::Get("down.came_back_here"));
+			}
+		}
+
+		// The town our player would wake up in if they gave up now, or null (turned off).
+		const TownRules::Town* TownFor(RE::PlayerCharacter* a_player)
+		{
+			if (const auto place = SafeSpots::PlaceOf(a_player); place && place->cell == 0) {
+				const auto& at = a_player->data.location;
+				if (const auto spot = TownRules::OnMap(place->worldspace, { at.x, at.y, at.z })) {
+					lastOutside = spot;
+				}
+			}
+			return TownRules::Pick(Config::Get().giveUpTown, lastOutside, [](const TownRules::Town& a_town) { return MapShare::Found(a_town.marker); });
+		}
+
+		// Given up: up again, then to the town (TownRules::Trip). Every frame.
+		void TownFrame(RE::PlayerCharacter* a_player, const DownRules::Facts& a_facts, bool a_start, Clock::time_point a_now)
+		{
+			if (a_start && !townTrip.To()) {
+				if (const auto town = TownFor(a_player)) {
+					townTrip.Begin(*town, a_now);
+					REX::INFO("Downed: given up; our player wakes up in {} (sGiveUpTown = {})", town->title, Config::Get().giveUpTown);
+				}
+			}
+			const auto town = townTrip.To();
+			if (!town) {
+				return;
+			}
+			if (a_facts.dead) {
+				townTrip.Cancel();
+				return;
+			}
+			const bool up = self.Now() == DownRules::Self::Phase::kUp && !a_facts.down;
+			switch (townTrip.Update({ .down = self.WaitsForHelp(), .up = up && (a_facts.inCombat || !self.Settling()), .travelling = Party::Arriving(), .paused = a_facts.paused }, a_now)) {
+			case TownRules::Trip::Step::kGetUp:
+				self.ComeBack(false, a_now);
+				break;
+			case TownRules::Trip::Step::kGo:
+				if (Party::BringToTown(town->title, town->worldspace, { town->landing.x, town->landing.y, town->landing.z })) {
+					townTrip.Went();
+				}
+				break;
+			case TownRules::Trip::Step::kThere:
+				REX::INFO("Downed: in {}", town->title);
+				break;
+			case TownRules::Trip::Step::kStuck:
+				REX::WARN("Downed: no way to {} was found in time; our player stays here", town->title);
+				Hud::Notify(Text::Get("down.came_back_here"));
+				break;
+			case TownRules::Trip::Step::kNone:
+				break;
 			}
 		}
 
@@ -1208,6 +1267,7 @@ namespace Downed
 			// the first frame. START_WAIT bounds it.
 			.startMayCome = enabled && starts.Left(now),
 			.landed = self.Now() != DownRules::Self::Phase::kMoving || SafeSpots::MoveFrame(player, now),
+			.townWaits = TownFor(player) != nullptr,
 			.gameDownTime = essentialOverride == DownRules::EssentialOverride::kEssential ? GameDownTime() : DownRules::GAME_DOWN_TIME };
 		const auto step = self.Frame(facts, now);
 		PublishHold();  // before Apply: going down asks for the rule's autosave there (AutoSave::OnWentDown)
@@ -1228,6 +1288,8 @@ namespace Downed
 		} else {
 			comeBackSince.reset();
 		}
+		TownFrame(player, facts, step.toTown, now);
+		PublishHold();
 		HoldStill(self.HoldsStill(facts.dead));
 		if (self.Now() != DownRules::Self::Phase::kMoving) {
 			SafeSpots::StopMove();
@@ -1475,6 +1537,8 @@ namespace Downed
 		starts.Clear();
 		offered.reset();
 		spotLooked.reset();
+		townTrip.Cancel();
+		lastOutside.reset();
 		tellStart = false;
 		// A save made while down (the flags were cleared for it): without the essential flag the
 		// game would finish the player off. Stand them up instead, as if helped (the next Frame).
@@ -1501,6 +1565,7 @@ namespace Downed
 		starts.Clear();
 		offered.reset();
 		spotLooked.reset();
+		townTrip.Cancel();
 		tellStart = false;  // a move on its way still ends, unsaid
 	}
 

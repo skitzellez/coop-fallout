@@ -1698,6 +1698,18 @@ namespace Party
 		return player && Bring(player, a_id, name.empty() ? Text::Get("quest.a_friend") : name, a_cell, a_worldspace, { a_position.x, a_position.y, a_position.z + 10.0f });
 	}
 
+	bool BringToTown(const std::string& a_name, std::uint32_t a_worldspace, const RE::NiPoint3& a_position)
+	{
+		const auto player = Player();
+		// Survival has no fast travel, but this is no travel of the player's choosing: they were down.
+		const auto reason = player ? TeleportBlocked(player) : std::string{};
+		if (!player || (!reason.empty() && reason != "party.cant_teleport_survival")) {
+			REX::INFO("Party: not to {} yet: {}", a_name, reason);
+			return false;
+		}
+		return Bring(player, 0, a_name, 0, a_worldspace, { a_position.x, a_position.y, a_position.z + 10.0f });
+	}
+
 	bool Arriving()
 	{
 		return pendingTeleport.has_value();

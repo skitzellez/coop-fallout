@@ -39,5 +39,15 @@ namespace WorldClock
 	// Our own game's day count; nothing out of the world.
 	[[nodiscard]] std::optional<double> OwnDays();
 
+	// Our sky is the one the others follow: the server has sent us no other player's time in this session.
+	[[nodiscard]] bool Leads();
+
+	// Inside: lets a forced weather go and shows the game's plain indoor weather at once, from which the room's own comes.
+	// Only let go, the outside's would fade over a minute, raining or snowing indoors where a room shows the sky.
+	void LeaveOutside(RE::Sky* a_sky);
+
+	// Changes the sky to a weather, forced over the region's, the way the game makes a change itself.
+	void ChangeSky(RE::Sky* a_sky, RE::TESWeather* a_weather);
+
 	[[nodiscard]] std::string Describe();
 }

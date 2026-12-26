@@ -23,6 +23,9 @@ namespace MapShare
 	// When this player last discovered a location (discoveries give XP).
 	[[nodiscard]] std::chrono::steady_clock::time_point LastDiscovery();
 
+	// Whether our player's map has this place, ready for fast travel.
+	[[nodiscard]] bool Found(std::uint32_t a_marker);
+
 	void Reset();
 
 	[[nodiscard]] std::string Describe();

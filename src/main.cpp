@@ -12,6 +12,7 @@
 #include "game/AutoSave.h"
 #include "game/BodySave.h"
 #include "game/BoneStrengths.h"
+#include "game/QuickSlots.h"
 #include "game/Equipment.h"
 #include "game/Downed.h"
 #include "game/Drops.h"
@@ -96,6 +97,7 @@
 #include "game/TextureWait.h"
 #include "game/ResourceMirror.h"
 #include "game/SavedCopies.h"
+#include "game/Snow.h"
 #include "game/WorkshopSync.h"
 #include "game/WorldClock.h"
 #include "game/QuestSync.h"
@@ -679,6 +681,7 @@ namespace
 			EnableParents::OnDataReady();  // before any save: which references are off as their plugins have them
 			SettlementGoals::OnDataReady();  // before any save: the targets as the plugins have them
 			Downed::OnDataReady();  // a Stimpak's test for a companion is not to take our player for one
+			Snow::OnDataReady();  // three unused weathers of the game are made into snow
 			QuestClassifierGame::OnDataReady();  // shadow mode (bQuestClassifierShadow): only counts the quests with scripts bound yet
 			Session::Initialize();
 			gameDataReady = true;
@@ -1405,7 +1408,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 	// FriendBlasts::Install's five share three (the explosion's targets' one call, and a hazard's NPCs' and its player's two each),
 	// FriendBot::Install's two share one (dev channel only), AutoSave::Install's nine share five (the save gate, the three kinds of save it tells apart, and the exit save's name),
 	// Storage::InstallGather's two share one,
-	// VatsTargets::Install's four share one, BoneStrengths::Install's eight share three, Downed::Install's ten share one, Sneaking::Install's eight share four, EventTap::Install's two share one), HavokGuard::Install's
+	// VatsTargets::Install's four share one, BoneStrengths::Install's eight share three, QuickSlots::Install's two share one, Downed::Install's ten share one, Sneaking::Install's eight share four, EventTap::Install's two share one), HavokGuard::Install's
 	// two detours (2 x 56), and
 	// InertShots::Install's jump (a 14-byte branch stub and a 10-byte continuation) and its impact check's four calls (sharing one stub).
 	// The engine trace (src/trace) takes none of it: its stubs are in 64 KB of its own near the game's code.
@@ -1472,6 +1475,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 	CellEffects::Install();      // debris, effects and explosions thrown in a cell that isn't loaded here are left out: a quest stage that cripples a robot far away crashed the game (CellEffect.h)
 	WeaponFire::SetHandThrowables(Config::Get().grenadeInHand);  // a friend's grenade in their stand-in's hand (HandThrowable.h)
 	WeaponFire::SetShotTrails(Config::Get().friendShotTrails);  // a friend's plain bullet or beam flies inert (AttackKind::ShotReplay)
+	QuickSlots::Install();     // what each quick slot our player uses is meant to give, for the log (QuickSlots.h)
 	BoneStrengths::Install();  // the game's table of face strengths is changed by one thread at a time (BoneStrengths.h)
 	Face::Install();         // friends' stand-ins get their own head, built the way the player's is (FaceHeads.h)
 	VatsTargets::Install();  // VATS never targets a friend's stand-in (bVatsSkipsFriends; VatsTargetRules.h)

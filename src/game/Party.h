@@ -74,6 +74,9 @@ namespace Party
 	[[nodiscard]] std::string OfferFollow(std::uint32_t a_id);
 	// The teleport key, as the HUD names it.
 	[[nodiscard]] std::string TeleportKeyName();
+	// Our player, given up while down, to a town (Downed). False: not now (a scene, a memory), or no such place here; Arriving says
+	// when it is still on its way.
+	bool BringToTown(const std::string& a_name, std::uint32_t a_worldspace, const RE::NiPoint3& a_position);
 	// When the teleport key last landed our player beside this friend, if it did (none after a load).
 	[[nodiscard]] std::optional<std::chrono::steady_clock::time_point> TeleportedTo(std::uint32_t a_id);
 	// A teleport to this friend is on its way (their cell loading): our player isn't beside them until it lands.

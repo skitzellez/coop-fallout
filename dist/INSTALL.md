@@ -142,8 +142,8 @@ you pick another.
 - *Voice*: `bVoiceChat`, `bVoiceOpenMic`, `fVoiceRange`, `bSpokenLines`.
 - *Playing together*: `bVatsSkipsFriends`, `bVatsSkipsFriendsCompanions`, `bLendPowerArmor`,
   `bPutAwayOwnSettlements`, `bPutAwayWalkThrough` (from your next session), `bHideTutorials`.
-- *Sharing*: `bSyncQuests`, `bSharedRadiants`, `bShareMap`, `bSyncTime`, `fXpShare`.
-- *Game*: `bControllerShortcuts`, `bFastLoading`, `bRunInBackground`, `bForceSteamRelay` (from your next session), `sPlayerName` (your character's name or your Steam name, from your
+- *Sharing*: `bSyncQuests`, `bSharedRadiants`, `bShareMap`, `bSyncTime`, `sWeather`, `sSnow`, `fXpShare`.
+- *Game*: `bControllerShortcuts`, `sGiveUpTown`, `bFastLoading`, `bRunInBackground`, `bForceSteamRelay` (from your next session), `sPlayerName` (your character's name or your Steam name, from your
   next session; a name of your own is written in the ini), `sLanguage` (from the next start of the game).
 - *Password*: `sPassword`. The hotkeys are on the main page's *Keybinds*.
 - *Session options*, which count at once in the session you host, but for the ones marked *: *Session and story* (`iMaxPlayers`, `bSaveSession`, `sStory`*,
@@ -159,7 +159,7 @@ you pick another.
 
 Only in the ini: `sTransport`, `iPort` and `sServerAddress` (the menu's *Join by address* needs none of them),
 `sIgnoredPlugins`, `sQuestModsLeftOut`, `iPuppetBaseForm` and `iMyAppearance` (plugin names and form ids, typed rather than chosen),
-`iFastLoadingSeconds`, `bPingHintShown` (kept by the mod itself), and the ones for the mod's developers and bug reports (`bMenuIcons`, `bMenuBadges`,
+`iFastLoadingSeconds`, `iFrameRate`, `bPingHintShown` (kept by the mod itself), and the ones for the mod's developers and bug reports (`bMenuIcons`, `bMenuBadges`,
 `bSharedRolls`, `bChainHooks`, `iHangSeconds`, `bHangDump`, `bCrashReport`, `sLogLevel`, `bDevChannel`, `iDevChannelPort`).
 
 ### Host settings
@@ -363,6 +363,8 @@ These change only your own game. Set them as you like; friends don't need the sa
 - `iFriendRadioVolume` (50): how loud the radios and holotapes on friends' Pip-Boys are for you, in percent (0: you hear none). On the menu's Voice page.
 - `bSpokenLines` (true): hear what's said near you in a friend's game.
 - `bHealthBars` (true): a friend's name and health bar over their head.
+- `sGiveUpTown` (nearest): the town you wake up in when you give up while down: `nearest`, `sanctuary`, `diamondcity`,
+  `goodneighbor`, `bunkerhill`, or `off`.
 - `bControllerShortcuts` (true): the co-op actions on a controller, View held with the D-pad.
 - `bCompassMarkers` (true): friends' markers on your compass, with an arrow for a friend above or below you.
 - `bFriendFaces` (true): friends' stand-ins wear their own face. Off, they all have the settler's face.
@@ -381,6 +383,9 @@ These change only your own game. Set them as you like; friends don't need the sa
   stands parked. They press E on it to ask and again to get in, wear your pieces and fusion core, and it comes back
   to you where they get out, worn as they left it. The pieces stay yours. Off, nobody borrows your frames.
 - `bSyncTime` (true): you follow the host's time of day and weather. If the host turns it off, nobody follows.
+- `sWeather` (game): when you host, the weather everyone has: `game` (the game's own), `clear`, `overcast`, `fog`, `rain`,
+  `radstorm`, `light` (light snow), `snow` or `blizzard`. It stays until you pick another.
+- `sSnow` (sometimes): when you host, how often it snows by itself: `off`, `rare`, `sometimes` or `often`.
 - `fXpShare` (1.0): the share of a friend's XP from kills, locks, terminals and crafting you get.
 - `bSyncQuests` (true): turn it off and your game leaves the shared quests: nothing comes to you, nothing goes out.
 - `bSharedRadiants` (true): needs `bSyncQuests` and the shared story. Everyone in the session needs it on for the
@@ -392,6 +397,7 @@ These change only your own game. Set them as you like; friends don't need the sa
   player can see your IP address. It can be slower. Off, that holds only with players who aren't your Steam friends. It
   counts from your next session, and not for joins by address.
 - `bFastLoading` (true) and `iFastLoadingSeconds` (20): faster loading screens.
+- `iFrameRate` (0): the frame rate to aim for, 30 to 120; 0 leaves it to the game (48 on a 144 Hz screen).
 - `sTransport` (auto), `sServerAddress` (empty), `bDirectJoin` (false) and `bHost`: how you join or host. See
   [Joining by address](#joining-by-address-without-steam-friends-on-a-lan-or-over-a-vpn).
 

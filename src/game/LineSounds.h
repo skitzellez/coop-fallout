@@ -34,6 +34,7 @@ public:
 	enum class Why : std::uint8_t
 	{
 		kNext,     // its speaker says a new line (not a cap)
+		kTwin,     // our own copy of its speaker says the same line (not a cap)
 		kTooLong,  // it ran to its hard end
 		kTooMany,  // MAX_PLAYING were sounding and a new line came
 	};
@@ -92,6 +93,19 @@ public:
 			return true;
 		});
 		return ended;
+	}
+
+	// Our own copy began the line this speaker's sound says: the sound is ended (kTwin). Whether there was one.
+	template <class End>
+	bool EndTwin(Key a_key, End&& a_end)
+	{
+		return std::erase_if(entries, [&](Entry& a_entry) {
+			if (a_entry.key != a_key) {
+				return false;
+			}
+			a_end(a_entry, Why::kTwin);
+			return true;
+		}) != 0;
 	}
 
 	// Calls a_end(entry) for every sound kept and forgets them (the session's end).

@@ -3,6 +3,7 @@
 
 #include "Config.h"
 #include "game/LogPace.h"
+#include "game/Snow.h"
 #include "game/Story.h"
 #include "game/WeatherFollow.h"
 #include "game/WorldSync.h"
@@ -324,6 +325,18 @@ namespace WorldClock
 			}
 			const auto now = Clock::now();
 			nextWeatherCheck = now + WEATHER_CHECK;
+			// Inside, a forced weather beats the room's own: in one that shows the sky (Concord's museum) it rained or snowed
+			// indoors. Let go; outside again the host's comes at once (Forget: afresh).
+			const auto cell = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+			if (cell && cell->IsInterior()) {
+				if (const auto ours = follower.Forget(); ours != 0) {
+					if (sky->overrideWeather && sky->overrideWeather->GetFormID() == ours) {
+						LeaveOutside(sky);
+						++releases;
+						REX::INFO("WorldClock: weather {:08X} stays outside", ours);
+					}
+				}
+			}
 			WeatherFollow::Shown hostShown;
 			if (host) {
 				hostShown = { host->weather, host->outgoing, host->transition };
@@ -515,7 +528,7 @@ namespace WorldClock
 		time.outgoing = weather.outgoing;
 		time.transition = weather.transition;
 		if (worldspace != 0 && Protocol::Finite(player->data.location.x, player->data.location.y)) {
-			time.region = OwnRegion();
+			time.region = Snow::Leads() ? WeatherFollow::WHOLE_LAND : OwnRegion();
 			time.x = player->data.location.x;
 			time.y = player->data.location.y;
 		}
@@ -703,6 +716,25 @@ namespace WorldClock
 			return std::nullopt;
 		}
 		return static_cast<double>(calendar->gameDaysPassed->value);
+	}
+
+	bool Leads()
+	{
+		return inSession && !host;
+	}
+
+	void LeaveOutside(RE::Sky* a_sky)
+	{
+		constexpr std::uint32_t INDOORS = 0x001A65F0;  // DefaultInteriorWeather
+		a_sky->ReleaseWeatherOverride();
+		if (const auto indoors = RE::TESForm::GetFormByID<RE::TESWeather>(INDOORS)) {
+			a_sky->ForceWeather(indoors, false);
+		}
+	}
+
+	void ChangeSky(RE::Sky* a_sky, RE::TESWeather* a_weather)
+	{
+		SetWeather(a_sky, a_weather, true, true);
 	}
 
 	std::string Describe()

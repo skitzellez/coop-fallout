@@ -19,7 +19,8 @@ namespace MuzzleFlash
 
 		// The engine's temporary effect showing one shooter's flash, held while it shows. The engine itself ends it at
 		// its lifetime or when its target goes; it holds the muzzle node it hangs under, and the shooter only by handle.
-		std::unordered_map<std::uint32_t, RE::NiPointer<RE::ModelReferenceEffect>> showing;
+		// Never destroyed: one showing as the game quits is not to be freed after the engine is gone (as Drop3D's roots).
+		auto& showing = *new std::unordered_map<std::uint32_t, RE::NiPointer<RE::ModelReferenceEffect>>();
 
 		constexpr std::size_t                              MAX_MODELS = 48;  // art objects made (one per flash model)
 		std::unordered_map<std::string, RE::BGSArtObject*> arts;             // path -> our art object (never freed: forms live as long as the game)

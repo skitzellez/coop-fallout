@@ -1,4 +1,4 @@
-COOP FALLOUT 2.0
+COOP FALLOUT 2.1
 Two players (or more) in one Fallout 4 world.
 
 WHAT YOU NEED
@@ -29,6 +29,17 @@ WHAT YOU SEE
 - Your friend's own face, hair, body and gear
 - Their name and health bar over their head: green, yellow, red, and DOWN when they need help
 - Where they are: a marker on the compass and on the map
+
+WEATHER AND NIGHT SKY
+- The host's sky is everyone's sky. A forecast runs by itself: fair days, then a front that builds up, breaks and clears,
+  by the season of the game's calendar. Snow and blizzards, storms, hail, fog, dust, ash, heat, rainbows, northern lights...
+- Pick one yourself, or the game's own weather: F1 > Settings > Sharing > Weather now
+- Nights show the whole galaxy. To turn it off: F1 > Settings > Friends you see > Starry nights
+- The weather only looks and sounds: nobody freezes, and the tornado on the horizon harms nobody.
+
+SMOOTHER PICTURE
+On a fast monitor (144 Hz and up) the game holds itself back to 48 frames a second.
+F1 > Settings > Game > Smoother picture gives about 70. Jumps come out a little lower.
 
 KEYS
 F1  Multiplayer menu (host, join, settings)
@@ -65,4 +76,5 @@ SHARED XP, QUESTS AND FRIENDLY FIRE
   watch through your friend's eyes until they come and help you up. Hold the give-up key to start watching at once.
   Too far apart for your game to show your friend: you see your own body until they are near.
 - A place one of you discovers is on both maps, ready for fast travel, and pays its XP once to each of you.
+- Nobody coming? Keep holding the key shown on screen to stop waiting and wake up in the nearest town you know. The town: F1 > Settings > Game.
 - Both down: you both start again together at the last safe spot. After three times in a few minutes it is a normal death.

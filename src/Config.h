@@ -103,6 +103,8 @@ namespace Config
 		// For this many seconds of a loading screen at most: then vsync goes back while the screen stays up, so a
 		// loading screen that never ends (a hang) stops drawing at 1800 fps. Any real load is done well within them.
 		std::uint32_t fastLoadingSeconds = 20;
+		// The frame rate aimed for (FramePace.h): 0 leaves it to the game, which never passes 60 and shows 48 on a 144 Hz screen.
+		std::uint32_t frameRate = 0;
 
 		// While a session runs, or from the moment a host or join starts, keep the game running while its window is not
 		// focused (the game's own bAlwaysActive), so a player who alt-tabs keeps their stand-in, and the NPCs their game
@@ -117,8 +119,13 @@ namespace Config
 
 		// Friends' names and health bars over their heads (bHealthBars; UiHealthHud).
 		bool healthBars = true;
+
+		// Our own night sky, a galaxy and many more stars, in place of the game's (bStarryNights; game/Snow.cpp).
+		bool starryNights = true;
 		// The co-op actions on a controller: View held with the D-pad (bControllerShortcuts; PadChords.h).
 		bool controllerShortcuts = true;
+		// The town a downed player who gives up wakes up in (sGiveUpTown; game/TownRules.h).
+		std::string giveUpTown = "nearest";
 
 		// A microphone and its level near the bottom of the screen while transmitting (bTalkHud; UiTalkHud).
 		bool talkHud = true;
@@ -143,6 +150,11 @@ namespace Config
 
 		// Follow the first player's (the host's) time of day and weather.
 		bool syncTime = true;
+
+		// When hosting: how often it snows (sSnow: off, rare, sometimes, often), and the weather picked by hand (sWeather; game:
+		// the game's own). game/SnowRules.h.
+		std::string snow = "sometimes";
+		std::string weather = "real";
 
 		// When hosting: the shared world is saved to disk and carried on next time (same load order).
 		bool saveSession = true;
