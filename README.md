@@ -41,7 +41,13 @@ by Jolley71717, with a co-op layer on top.
 > **No game files are included, and none ever will be.** Every player needs their own copy of Fallout 4 on Steam.
 > F4SE and the Address Library come from their own pages (links below), not from this project.
 
-## 🆕 New in 2.1: weather and starry nights
+## 🆕 New in 2.2: a dog for each of you
+
+- **Silver.** Your friend already has Dogmeat? Ask him to come along, and a dog of your own comes instead: silver coat,
+  his own name, and all that Dogmeat does. Both of you see him
+- **Automatic updates.** `2 - Play Co-op` looks for a new version each time and installs it before the game starts
+
+## 🌨️ Weather and starry nights
 
 | | |
 |---|---|
@@ -76,6 +82,7 @@ Everything in each version is on the [Releases](https://github.com/skitzellez/co
 | 🏘️ **Wake up in town** | Nobody near to help? Stop waiting and wake up in the nearest town you know. |
 | ⭐ **Full XP for both** | Kills, discoveries, locks, hacking and crafting pay both of you, at any distance. |
 | 🗺️ **Shared map** | A place one of you discovers is on both maps, ready for fast travel. |
+| 🐕 **A dog each** | Dogmeat for one of you, Silver for the other. |
 | 📜 **Quests** | When one of you accepts a quest, the other sees it on screen, however far away. |
 | 🤝 **No friendly fire** | Your shots don't hurt your friend. The host can change it. |
 | 🏎️ **Smoother picture** | An option for fast monitors, in the menu. |
@@ -96,7 +103,8 @@ Do this on **every PC** that will play. Every PC needs the same COOP Fallout ver
 2. Put the F4SE and Address Library files in its `downloads` folder as they are. Don't unzip them.
 3. Close Fallout 4 and double-click **`1 - Install.cmd`**. Nothing Steam installed is changed.
 
-Updating from an older version? Install the new one over it.
+**Updates:** from version 2.2 on, `2 - Play Co-op` updates by itself. Coming from an older version, install the new one over
+it once. To turn updates off, make a file named `no updates.txt` beside `2 - Play Co-op`.
 
 ## 🕹️ Playing
 
@@ -138,7 +146,7 @@ On a controller, hold **View** (or Share) and press the D-pad: **Up** opens the 
 
 ## 🧪 How it was tested
 
-Version 2.1 passed about 6,400 automated tests and a long play run with two games at once. Two real PCs were last used
+Version 2.2 passed about 6,400 automated tests and was played with two games at once on one PC. Two real PCs were last used
 with 2.0. What nobody has tried yet is listed in [Testing](docs/coop/TESTING.md).
 
 ## 🗺️ Roadmap
@@ -147,6 +155,8 @@ with 2.0. What nobody has tried yet is listed in [Testing](docs/coop/TESTING.md)
 - [x] Joining through Steam
 - [x] Your friend's real face and gear
 - [x] Weather and starry nights
+- [x] A dog for each player
+- [x] Automatic updates
 - [ ] Snow that stays on the ground
 - [ ] A weather radar on the Pip-Boy
 
@@ -166,8 +176,8 @@ Open an [issue](https://github.com/skitzellez/coop-fallout/issues) and attach `F
 ## 📜 License
 
 GPL-3.0-or-later with the Modding and Linking exceptions, the same as F4Multiplayer: see [LICENSE](LICENSE) and
-[EXCEPTIONS](EXCEPTIONS). The source of version 2.1 is in the
-[`coop-2.1`](https://github.com/skitzellez/coop-fallout/tree/coop-2.1) branch; how it differs from F4Multiplayer is in
+[EXCEPTIONS](EXCEPTIONS). The source of version 2.2 is in the
+[`coop-2.2`](https://github.com/skitzellez/coop-fallout/tree/coop-2.2) branch; how it differs from F4Multiplayer is in
 [Changes](docs/coop/CHANGES.md).
 
 Fallout and Fallout 4 are trademarks of Bethesda Softworks LLC, a ZeniMax Media company. COOP Fallout is a fan-made

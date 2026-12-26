@@ -1,11 +1,12 @@
 # Known issues and limits
 
-For version 2.1. "Not tried" means nobody has seen it work, not that it is known to be broken.
+For version 2.2. "Not tried" means nobody has seen it work, not that it is known to be broken.
 
 ## Known problems
 - **A quick slot once gave the wrong weapon** (a baton instead of a shotgun). It could not be made to happen again. If you
   see it, please send us your log.
 - **Slow for a while in busy towns.** Goodneighbor can run slowly right after arriving, above all in split screen.
+- **Silver's tongue is grey.** His coat colours the whole head.
 
 ## Limits of the design
 - **Each game rolls its own loot.** A container can start with different things for each of you. What one of you then
