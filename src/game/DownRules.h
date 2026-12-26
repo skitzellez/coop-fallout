@@ -54,6 +54,9 @@ namespace DownRules
 
 	// The session's rules for being down (the host's, Protocol::SessionRules). The defaults are what every session
 	// had before there were rules: 45 s to bleed out, 2 s to help, up with 30 %, no limits.
+	// Down with every friend gone from the session: a dropped connection has this long to come back (Rules::comesBack).
+	inline constexpr auto ALONE_WAIT = std::chrono::seconds(15);
+
 	struct Rules
 	{
 		bool            revive = true;
@@ -67,6 +70,7 @@ namespace DownRules
 		bool            crawl = false;          // down, the player crawls with their movement keys (Crawl)
 		bool            saveOnDown = false;     // going down makes an autosave (AutoSaveRules::DownSave)
 		bool            groupRestart = false;   // everybody down: the group starts again together (StartAgain)
+		bool            comesBack = false;      // time up, or given up, with a friend still standing: no death, they lie there watching the friend until helped (Step::watch); with every friend gone from the session, up again by themselves (ComeBack)
 
 		static Rules From(const Protocol::SessionRules& a_session)
 		{
@@ -83,6 +87,7 @@ namespace DownRules
 			rules.crawl = session.downedCrawl;
 			rules.saveOnDown = session.saveOnDown;
 			rules.groupRestart = session.groupRestart;
+			rules.comesBack = session.groupRestart;  // one switch: nobody loads a save
 			return rules;
 		}
 	};
@@ -387,6 +392,8 @@ namespace DownRules
 		bool                fixCamera = false;     // the camera's way back loops on its transition, whenever seen: pointed at the view (Downed.cpp FixCamera)
 		bool                strayBleedOut = false;  // with finishDown: up, settled, out of any down or knock-down, and the bleed-out camera or layer still on
 		bool                endTransition = false;  // the camera's transition state on for TRANSITION_STUCK: switched to where it goes, or a view (Downed.cpp EndTransition)
+		bool                watch = false;     // the time is up and somebody still stands: they watch that friend, until helped up
+		bool                comeBack = false;  // nobody is left in the session to help: get them up at the last safe spot (ComeBack), said each frame until it is done
 		bool                keptUp = false;  // a script keeps the player essential: down, they are stood up (the engine's own end, as standUp), never left to bleed out (Self)
 	};
 
@@ -553,6 +560,7 @@ namespace DownRules
 			if (phase != Phase::kUp || !a_facts.enabled || !a_facts.keptEssential || !a_facts.down || a_facts.dead) {
 				keptDownFor.reset();
 			}
+			const bool timeUp = giveUp || a_now - downSince >= rules.bleedOut;  // of a down (Phase::kDown)
 			switch (phase) {
 			case Phase::kUp:
 				// Not while dying: making a dying character essential again could stop the death.
@@ -576,6 +584,8 @@ namespace DownRules
 				} else if (a_facts.essential && a_facts.down && !a_facts.dead) {
 					phase = Phase::kDown;
 					giveUp = false;
+					watching = false;
+					aloneSince.reset();
 					nobodyLeftFor.reset();
 					downSince = a_now;
 					// A reminder needs time before it: no "30 seconds left" when there were only 30 to start with.
@@ -613,7 +623,26 @@ namespace DownRules
 				}
 				// A down ends by its own clock, a give-up, help, or everybody being down; never by the friend count: a
 				// dropped connection or a friend who crashed and comes back within the bleed-out can still help.
-				if (giveUp || a_now - downSince >= rules.bleedOut) {
+				// A friend plays on: a death here would load an old save and throw away what the two did since.
+				if (timeUp && rules.comesBack) {
+					watching = true;
+					giveUp = false;
+				}
+				if (!rules.comesBack || a_facts.enabled) {
+					aloneSince.reset();
+				} else if (!aloneSince) {
+					aloneSince = a_now;
+				}
+				if (aloneSince && a_now - *aloneSince >= ALONE_WAIT) {
+					step.essential = true;
+					step.stayDown = true;
+					step.comeBack = !a_facts.paused;
+				} else if (watching && !a_facts.nobodyLeft) {
+					step.essential = true;
+					step.stayDown = true;
+					step.watch = a_facts.enabled;
+					toldEverybody = false;
+				} else if (timeUp && !rules.comesBack) {
 					// Bleeding out counts real time, paused or not: friends' games go on while ours is stopped.
 					BleedOut(step, a_now);
 				} else if (nobodyLeftFor && *nobodyLeftFor >= (rules.groupRestart && a_facts.startMayCome ? Clock::duration{ START_WAIT } : Clock::duration{ EVERYBODY_DOWN })) {
@@ -630,7 +659,7 @@ namespace DownRules
 						step.tellHelp = true;
 					}
 					const auto left = std::chrono::duration_cast<std::chrono::seconds>(rules.bleedOut - (a_now - downSince)).count();
-					if ((reminders == 0 && left <= 30) || (reminders == 1 && left <= 10)) {
+					if (!watching && ((reminders == 0 && left <= 30) || (reminders == 1 && left <= 10))) {
 						++reminders;
 						step.secondsLeft = static_cast<int>(left);
 					}
@@ -670,7 +699,7 @@ namespace DownRules
 					step.stayDown = false;
 					step.trimHealth = true;
 					upAt = a_now;
-				} else if (a_now - revivedAt - pausedGettingUp >= GET_UP_TIME && !a_facts.keptEssential) {
+				} else if (a_now - revivedAt - pausedGettingUp >= GET_UP_TIME && !a_facts.keptEssential && !(rules.comesBack && !a_facts.nobodyLeft)) {
 					// Helped up, and neither our stand-up nor the game's own took. They die (not one a script keeps
 					// essential: no kill could take, and the stand-up is asked for again instead).
 					BleedOut(step, a_now);
@@ -739,6 +768,24 @@ namespace DownRules
 				return false;
 			}
 			++startsAgain;
+			if (a_moved) {
+				standingSince.reset();
+				lastPutDown.reset();
+				phase = Phase::kMoving;
+				movingFor = {};
+			} else {
+				BeginGettingUp(a_now);
+			}
+			return true;
+		}
+		// After Step::comeBack: up again without help. a_moved as in StartAgain. No revive counted.
+		bool ComeBack(bool a_moved, Clock::time_point a_now)
+		{
+			if (phase != Phase::kDown) {
+				return false;
+			}
+			++comeBacks;
+			giveUp = false;
 			if (a_moved) {
 				standingSince.reset();
 				lastPutDown.reset();
@@ -844,6 +891,7 @@ namespace DownRules
 		std::uint32_t revives = 0;
 		std::uint32_t bleedOuts = 0;
 		std::uint32_t startsAgain = 0;     // new starts with the whole group (StartAgain)
+		std::uint32_t comeBacks = 0;       // up again by themselves, every friend gone from the session (ComeBack)
 		std::uint32_t movesLost = 0;       // of those, the move didn't come in time: got up all the same
 		std::uint32_t everybodyDowns = 0;  // of those, ended early: nobody was left to help
 		std::uint32_t killRetries = 0;
@@ -1011,7 +1059,7 @@ namespace DownRules
 				a_step.stoodUp = true;
 				++standUps;
 			}
-			if (giveUp || a_now - downSince >= rules.bleedOut) {
+			if (!rules.comesBack && (giveUp || a_now - downSince >= rules.bleedOut)) {
 				standingSince.reset();
 				lastPutDown.reset();
 				BleedOut(a_step, a_now);
@@ -1091,6 +1139,8 @@ namespace DownRules
 
 		Phase             phase = Phase::kUp;
 		bool              giveUp = false;
+		bool              watching = false;  // this down's time ran out, or was given up, under comesBack
+		std::optional<Clock::time_point> aloneSince;  // down with nobody else in the session since (comesBack)
 		std::optional<Clock::duration> nobodyLeftFor;  // down, and nobody left to help: for this long with the game running
 		bool toldEverybody = false;  // this down's player knows that everybody is down, and was told nothing of help
 		Clock::time_point downSince{};

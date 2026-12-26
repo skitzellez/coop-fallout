@@ -151,12 +151,15 @@ namespace
 			add(DecodeChat(a_packet));
 			break;
 		case MT::kPartyXp:
+		case MT::kFindXp:
 			add(DecodeXpGain(a_packet));
 			break;
 		case MT::kQuestDone:
+		case MT::kQuestBegun:
 			add(DecodeQuestDone(a_packet));
 			break;
 		case MT::kRevived:
+		case MT::kStimpak:
 			add(DecodeRevive(a_packet));
 			break;
 		case MT::kReportAsked:

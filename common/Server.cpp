@@ -157,6 +157,10 @@ namespace
 	// are not judged so.
 	constexpr float HIT_REACH = 32768.0f;
 	constexpr float DEATH_REACH = 32768.0f;
+	// A body moved by hand is at its mover's feet when they let go (with room for their positions reaching the server late),
+	// and was dead for longer than a death's own reports take.
+	constexpr float BODY_MOVED_REACH = 2048.0f;
+	constexpr auto  BODY_MOVED_AFTER = std::chrono::seconds(5);
 	// A kill move is played standing at the victim: believed with the reporter within this of where another game that ran
 	// the victim last had it (that game's states lag, and the reporter's own may have just gone through a door).
 	constexpr float KILL_MOVE_REACH = 4096.0f;
@@ -224,6 +228,13 @@ namespace
 	constexpr double      QUEST_DONES_PER_SECOND = 1.0 / 20.0;
 	constexpr auto        QUEST_DONE_AGAIN = std::chrono::minutes(2);
 	constexpr std::size_t MAX_QUEST_DONES_KEPT = 256;
+	// A quest accepted (kReportQuestBegun): a talk can hand out a few at once. The same quest again within QUEST_DONE_AGAIN,
+	// from anyone, is a repeat: a shared quest starts in every game.
+	constexpr double      QUEST_BEGUN_BURST = 10.0;
+	constexpr double      QUEST_BEGUNS_PER_SECOND = 1.0 / 10.0;
+	// XP from locks, terminals and crafting (kReportWorkXp): no kill covers it, so it goes by pace alone.
+	constexpr double      WORK_XP_BURST = 1000.0;
+	constexpr double      WORK_XP_PER_SECOND = 20.0;
 	// A choice at a quest's terminal (kReportTerminalChoice): a player's clicks at a terminal, a few at once, then one every
 	// two seconds. A row set once (TerminalValues::once) is taken once while the last one is fresh (TERMINAL_CHOICE_LIFE).
 	constexpr double      TERMINAL_CHOICE_BURST = 6.0;
@@ -386,6 +397,8 @@ namespace
 		TokenBucket       storageMoves{ STORAGE_MOVE_BURST, STORAGE_MOVES_PER_SECOND };      // moves at storage another game keeps
 		TokenBucket       storageRefusals{ STORAGE_MOVE_BURST, STORAGE_MOVES_PER_SECOND };   // those answered refused
 		TokenBucket       storageViews{ STORAGE_VIEW_BURST, STORAGE_VIEWS_PER_SECOND };     // contents sent to a view
+		TokenBucket       questBeguns{ QUEST_BEGUN_BURST, QUEST_BEGUNS_PER_SECOND };      // quests accepted, told to the others
+		TokenBucket       workXp{ WORK_XP_BURST, WORK_XP_PER_SECOND };                    // XP of locks, terminals and crafting
 		TokenBucket       questDones{ QUEST_DONE_BURST, QUEST_DONES_PER_SECOND };         // quests completed, told to the others
 		std::unordered_map<std::uint32_t, Clock::time_point> questDoneAt;                 // ...each one's last, for repeats
 		TokenBucket       terminalChoices{ TERMINAL_CHOICE_BURST, TERMINAL_CHOICES_PER_SECOND };  // choices at quest terminals
@@ -3457,6 +3470,20 @@ void Server::Run()
 					deathPositions[death->refId] = { death->x, death->y, death->z };
 				}
 				death->killed = false;
+				death->killerId = 0;
+				death->playerId = a_player.id;
+				broadcast(Protocol::Encode(*death, Protocol::MessageType::kActorDied), true, a_player.key);
+				return;
+			}
+			// A body dead for a while that a player beside it moved by hand: where it lies now. Not a report that crossed the
+			// first one (both games saw it die), which comes within moments of it.
+			const auto died = diedAt.find(death->refId);
+			if (placed && !death->killed && !death->foundDead && (died == diedAt.end() || Clock::now() - died->second >= BODY_MOVED_AFTER) &&
+				nearPointLately(a_player, death->x, death->y, death->z, BODY_MOVED_REACH)) {
+				if (deathPositions.contains(death->refId) || deathPositions.size() < Protocol::MAX_WORLD_STATE_ACTORS) {
+					deathPositions[death->refId] = { death->x, death->y, death->z };
+					touched();
+				}
 				death->killerId = 0;
 				death->playerId = a_player.id;
 				broadcast(Protocol::Encode(*death, Protocol::MessageType::kActorDied), true, a_player.key);
@@ -6685,7 +6712,7 @@ void Server::Run()
 			one.dead = known && !player.status->downed && player.status->health == 0;
 			one.away = !known || player.status->menu != Protocol::MenuKind::kNone;
 			if (one.waiting) {
-				one.left = std::chrono::duration_cast<std::chrono::seconds>(player.downedFor - (a_now - player.downedAt));
+				one.left = std::chrono::hours{ 1 };  // nobody dies of the time under this rule (DownRules::Rules::comesBack), so nobody who may yet help is cut short
 			}
 			seen.push_back(one);
 		}
@@ -7088,6 +7115,23 @@ void Server::Run()
 		broadcast(Protocol::Encode(*gain, Protocol::MessageType::kPartyXp), true, a_player.key);
 	};
 
+	// XP from a lock, a terminal, a workbench, a talk or a place discovered: passed on whole, at the pace such work is done.
+	const auto handleWorkXp = [&](Player& a_player, std::span<const std::uint8_t> a_data, Protocol::MessageType a_as) {
+		if (!allowEvent(a_player)) {
+			return;
+		}
+		auto gain = Protocol::DecodeXpGain(a_data);
+		if (!gain) {
+			return;
+		}
+		if (!budgetOf(a_player).workXp.Take(Clock::now(), gain->xp)) {
+			refusedOnce(a_player, "XP from locks, terminals and crafting past its pace", std::format("{:.0f} XP", gain->xp));
+			return;
+		}
+		gain->playerId = a_player.id;
+		broadcast(Protocol::Encode(*gain, a_as), true, a_player.key);
+	};
+
 	// Map markers: only what's new to the session is passed on, and only what a game in play could have found. The server
 	// has no game data, so it can't tell a map marker from another reference: each game applies only references that are
 	// map markers there (MapShare's ApplyNow). What it checks: the reporter's game is in the world (it said where it is; a
@@ -7256,6 +7300,24 @@ void Server::Run()
 		send(downed->key, Protocol::Encode(Protocol::Revive{ a_player.id }, Protocol::MessageType::kRevived), true);
 	};
 
+	// A Stimpak used on a friend: passed to that friend alone, from beside them, while they are up. Their own game uses it.
+	const auto handleStimpak = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
+		if (!allowEvent(a_player)) {
+			return;
+		}
+		const auto stimpak = Protocol::DecodeRevive(a_data);
+		const auto target = stimpak && stimpak->playerId != a_player.id ? playerById(stimpak->playerId) : nullptr;
+		if (!target || !target->welcomed || !target->status || target->status->downed || target->status->health == 0) {
+			return;
+		}
+		if (!nearPlayerLately(a_player, *target, HELP_UP_REACH)) {
+			refusedOnce(a_player, "Stimpak from far away", std::format("player {}", target->id));
+			return;
+		}
+		send(target->key, Protocol::Encode(Protocol::Revive{ a_player.id }, Protocol::MessageType::kStimpak), true);
+	};
+
+	std::unordered_map<std::uint32_t, Clock::time_point> questBegunAt;  // quests accepted lately, by anyone
 	const auto handleQuestDone = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
 		if (!allowEvent(a_player)) {
 			return;
@@ -7284,6 +7346,29 @@ void Server::Run()
 		budget.questDoneAt[done->quest] = now;
 		done->playerId = a_player.id;
 		broadcast(Protocol::Encode(*done, Protocol::MessageType::kQuestDone), true, a_player.key);
+	};
+
+	// A quest accepted: a line on every other player's screen, however far away they are.
+	const auto handleQuestBegun = [&](Player& a_player, std::span<const std::uint8_t> a_data) {
+		if (!allowEvent(a_player)) {
+			return;
+		}
+		auto begun = Protocol::DecodeQuestDone(a_data);
+		if (!begun || !Protocol::IsShareableRef(begun->quest)) {
+			return;
+		}
+		const auto now = Clock::now();
+		std::erase_if(questBegunAt, [&](const auto& a_entry) { return now - a_entry.second >= QUEST_DONE_AGAIN; });
+		if (questBegunAt.contains(begun->quest)) {
+			return;  // no refusal: each game may see a shared quest begin
+		}
+		if (!budgetOf(a_player).questBeguns.Take(now)) {
+			refusedOnce(a_player, "quests accepted faster than play accepts them", std::format("{:08X}", begun->quest));
+			return;
+		}
+		questBegunAt[begun->quest] = now;
+		begun->playerId = a_player.id;
+		broadcast(Protocol::Encode(*begun, Protocol::MessageType::kQuestBegun), true, a_player.key);
 	};
 
 	// A shared quest reward our player's game claimed (RewardBook): kept for the run and sent to everyone else here now, once;
@@ -8581,6 +8666,15 @@ void Server::Run()
 		case MessageType::kReportXp:
 			handleXp(a_player, a_data);
 			break;
+		case MessageType::kReportWorkXp:
+			handleWorkXp(a_player, a_data, Protocol::MessageType::kPartyXp);
+			break;
+		case MessageType::kReportFindXp:
+			handleWorkXp(a_player, a_data, Protocol::MessageType::kFindXp);
+			break;
+		case MessageType::kReportQuestBegun:
+			handleQuestBegun(a_player, a_data);
+			break;
 		case MessageType::kReportQuestDone:
 			handleQuestDone(a_player, a_data);
 			break;
@@ -8589,6 +8683,9 @@ void Server::Run()
 			break;
 		case MessageType::kRevive:
 			handleRevive(a_player, a_data);
+			break;
+		case MessageType::kReportStimpak:
+			handleStimpak(a_player, a_data);
 			break;
 		case MessageType::kVoice:
 			handleVoice(a_player, a_data);

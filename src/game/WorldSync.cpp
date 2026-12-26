@@ -298,6 +298,7 @@ namespace WorldSync
 		std::uint32_t                                          activationsSent = 0, activationsApplied = 0, activationsRefused = 0;
 		std::uint32_t                                          refStatesRefused = 0, corpsesMoved = 0;
 		std::uint32_t                                          restsReported = 0, restsApplied = 0;  // where corpses came to rest after an early report: sent, taken
+		std::uint32_t                                          bodiesCarried = 0, bodiesPlaced = 0;    // bodies moved by hand: said, taken
 		std::uint32_t                                          copyDeathsLeft = 0;  // our copies of friends' spawns that died of their owner's health report: left to its game to report
 		constexpr float                                        CORPSE_SLACK = 96.0f;  // a corpse this close to where it fell for the reporter stays put
 		constexpr float                                        ACTIVATION_REACH = 1500.0f;  // a button is pressed from arm's length; this allows for lag and a stand-in that is a step behind
@@ -2699,6 +2700,59 @@ namespace WorldSync
 			ReportDeaths(fell, a_killers, true);
 		}
 
+		// A body our player takes by hand and lets go somewhere else: once it lies still, where it lies is said as the same
+		// death once more (the server passes it on from a player beside it), so it lies there in the friends' games too.
+		struct CarriedBody
+		{
+			std::uint32_t     id = 0;
+			RE::NiPoint3      from;        // where it was taken
+			RE::NiPoint3      last;        // where it was the last time looked, let go
+			Clock::time_point lookAt{};    // when to look again; none while it is held
+		};
+		CarriedBody carried;
+
+		void ReportCarried()
+		{
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto held = player ? player->grabbedObject.get() : RE::NiPointer<RE::TESObjectREFR>{};
+			const auto now = Clock::now();
+			if (const auto body = held ? held->As<RE::Actor>() : nullptr) {
+				const auto id = body->GetFormID();
+				if (carried.id != id && Protocol::IsShareableRef(id) && !Puppets::IsPuppet(body) && DeadHere(body)) {
+					carried = { .id = id, .from = body->data.location, .last = body->data.location };
+				}
+				if (carried.id == id) {
+					carried.lookAt = {};
+					return;
+				}
+			}
+			if (carried.id == 0) {
+				return;
+			}
+			if (carried.lookAt == Clock::time_point{}) {
+				carried.lookAt = now + std::chrono::seconds(1);
+				return;
+			}
+			if (now < carried.lookAt) {
+				return;
+			}
+			const auto body = LoadedActor(carried.id);
+			if (!body || !body->Get3D() || !DeadHere(body)) {
+				carried = {};
+				return;
+			}
+			const auto at = body->data.location;
+			if (at.GetDistance(std::exchange(carried.last, at)) > 4.0f) {
+				carried.lookAt = now + std::chrono::seconds(1);  // still falling or rolling
+				return;
+			}
+			if (at.GetDistance(carried.from) > CORPSE_SLACK && dead.Contains(carried.id)) {
+				ReportDead({ .refId = carried.id, .x = at.x, .y = at.y, .z = at.z });
+				++bodiesCarried;
+			}
+			carried = {};
+		}
+
 		// Our own spawns that began to fall since the last frame (their dying events) are reported dead now, under their
 		// spawn ids (NpcHold::ReportSpawnAtFall), not seconds later when their death event comes at the end of the fall:
 		// the friends' copies would stand and fight for those seconds. Our copies of friends' spawns are left to the death
@@ -4498,6 +4552,16 @@ namespace WorldSync
 			}
 			return;
 		}
+		// One dead here already, said again with a place by a game beside it: a body moved by hand there (ReportCarried).
+		if (dead.Contains(a_death.refId) && !a_death.killed && !a_death.foundDead && a_death.killerId == 0 && a_death.playerId != 0 && CanApply()) {
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto held = player ? player->grabbedObject.get() : RE::NiPointer<RE::TESObjectREFR>{};
+			if (const auto actor = LoadedActor(a_death.refId); actor && DeadHere(actor) && held.get() != actor) {
+				PlaceCorpse(actor, RE::NiPoint3{ a_death.x, a_death.y, a_death.z });
+				++bodiesPlaced;
+				return;
+			}
+		}
 		TakeDeath(a_death.refId, reports.Received(a_death, Clock::now()), CanApply());
 	}
 
@@ -5041,6 +5105,7 @@ namespace WorldSync
 
 		ReportDeaths(newDeaths, killers);
 		ReportFalling(newDying, dyingBy);
+		ReportCarried();
 		ReportRuntimeFalling(newRuntimeDying);  // before the death events: one with no fall comes in the same frame
 		ReportRuntimeDeaths(newRuntimeDeaths);
 		// After the deaths: a corpse looted the frame it died goes out dead first.
@@ -5587,7 +5652,7 @@ namespace WorldSync
 		       std::format(" friendsKills={} refusedDoors={}/{}/{}", friendsKills, refusedStates.Size(), refStatesRetaken, refusedStates.Expired()) +
 		       std::format(" ambush={}/{}/{}/{}/{}", ambushOpensSent, ambushClosesSent, ambushOpened, ambushReset, ambushRefused) +
 		       std::format(" lairDoors={}/{}/{}/{}", lairControls.size(), lairSaid, lairAsked, lairOpened) +
-		       std::format(" npcBlowsOnUs={}/{:.1f} puppetHitsOnUs={} puppetHits={} standInBlowsThere={} standInHitsNotOurs={} standInHitsSilent={} unrunBlows={}/{} rests={}/{} openApplied={} fromAfar={}", npcBlowsOnUs.load(), static_cast<float>(npcBlowDamageOnUs.load()) / 10.0f, hitsOnUsByPuppets.load(), hitsByPuppets.load(), standInBlowsThere, standInHitsNotOurs, standInHitsSilent, unrunBlows.Booked(), unrunBlowsSent, restsReported, restsApplied, stats.openApplied,
+		       std::format(" npcBlowsOnUs={}/{:.1f} puppetHitsOnUs={} puppetHits={} standInBlowsThere={} standInHitsNotOurs={} standInHitsSilent={} unrunBlows={}/{} rests={}/{} bodies={}/{} openApplied={} fromAfar={}", npcBlowsOnUs.load(), static_cast<float>(npcBlowDamageOnUs.load()) / 10.0f, hitsOnUsByPuppets.load(), hitsByPuppets.load(), standInBlowsThere, standInHitsNotOurs, standInHitsSilent, unrunBlows.Booked(), unrunBlowsSent, restsReported, restsApplied, bodiesCarried, bodiesPlaced, stats.openApplied,
 			   stats.fromAfar) +
 		       std::format(" spawnHealths={}/{} copyDeathsLeft={} stashKept={}", spawnHealths.Size(), spawnHealthsLate, copyDeathsLeft, stats.stashKept) +
 		       std::format(" lastWords={} oldRunnerWords={}/{}/{}/{}", lastWordsSent, handOverWords.TookOvers(), handOverWords.LateBlows(), handOverWords.Lowered(), wordsNotTakenLog.Count()) +

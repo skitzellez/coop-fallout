@@ -16,7 +16,7 @@ public:
 	{}
 
 	// Spends one; false (nothing spent) while the budget is empty.
-	bool Take(Clock::time_point a_now)
+	bool Take(Clock::time_point a_now, double a_amount = 1.0)
 	{
 		if (started && a_now > last) {
 			tokens = (std::min)(burst, tokens + std::chrono::duration<double>(a_now - last).count() * refillPerSecond);
@@ -25,10 +25,10 @@ public:
 			last = a_now;
 		}
 		started = true;
-		if (tokens < 1.0) {
+		if (tokens < a_amount) {
 			return false;
 		}
-		tokens -= 1.0;
+		tokens -= a_amount;
 		return true;
 	}
 

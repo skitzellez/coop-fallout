@@ -5,6 +5,8 @@
 #include "game/Trades.h"
 #include "game/UiMainMenuEntry.h"
 #include "game/UiPanel.h"
+#include "game/UiHealthHud.h"
+#include "local/LocalCoop.h"
 #include "game/UiPingHud.h"
 #include "game/UiTalkHud.h"
 #include "game/AutoSave.h"
@@ -612,7 +614,8 @@ namespace
 		const bool enabled = setting->GetBinary();
 		// Off, the window matters only while the gate is closed (see InputGate::Gate::Frame), or to the dev channel's pad.
 		const bool pad = VirtualPad::Plugged();
-		const bool front = (enabled || pad || inputGate.Now() != InputGate::Gate::State::kOpen) ? Hotkeys::GameInFront() : true;
+		// Split-screen: both copies are played at once, whichever window Windows has in front.
+		const bool front = LocalCoop::Player() > 0 ? true : (enabled || pad || inputGate.Now() != InputGate::Gate::State::kOpen) ? Hotkeys::GameInFront() : true;
 		const auto step = inputGate.Frame(enabled, front, front && enabled && MouseButtonDown());
 		if (step.polling) {
 			input->pollingEnabled = *step.polling;
@@ -646,6 +649,7 @@ namespace
 	{
 		switch (a_msg->type) {
 		case F4SE::MessagingInterface::kGameDataReady:
+			LocalCoop::UseOwnSaveFolder();  // again, now the game's settings are in
 			FastLoad::Install();  // checks bFastLoading itself, per loading screen
 			OpenMenus::Install();  // which menus are open, for everything that asks: the UI itself is never asked
 			if (Config::Get().devChannel) {
@@ -654,6 +658,7 @@ namespace
 			UiPanel::Register();  // the multiplayer menu of our own, before the main menu can open it
 			UiTalkHud::Register();
 			UiPingHud::Register();
+			UiHealthHud::Register();
 			Hud::Install();  // the loading screen watcher, for the frame and the hang watch too
 			ExitMusic::Install();  // quitting crashed in the cells' music check after the region state was gone
 			ExitTexture::Install();  // and in the game's exit handlers, on a texture handle the texture database outlived
@@ -961,6 +966,10 @@ namespace
 			if (a_onMain) {
 				PERF_SCOPE("UiPingHud");
 				UiPingHud::Frame();
+			}
+			if (a_onMain) {
+				PERF_SCOPE("UiHealthHud");
+				UiHealthHud::Frame();
 			}
 			{
 				PERF_SCOPE("RealTime");
@@ -1400,7 +1409,8 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 	// two detours (2 x 56), and
 	// InertShots::Install's jump (a 14-byte branch stub and a 10-byte continuation) and its impact check's four calls (sharing one stub).
 	// The engine trace (src/trace) takes none of it: its stubs are in 64 KB of its own near the game's code.
-	F4SE::Init(a_f4se, { .trampoline = true, .trampolineSize = 2048 });
+	static const std::string logName = "F4Multiplayer" + LocalCoop::Suffix();  // several copies on one PC: a log each
+	F4SE::Init(a_f4se, { .logName = logName.c_str(), .trampoline = true, .trampolineSize = 2048 });
 	Log::InstallScrubber();
 	mainThread = std::this_thread::get_id();
 	if (notKept) {
@@ -1417,12 +1427,14 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 
 	Config::Load();
 	Text::Load();
+	LocalCoop::UseOwnSaveFolder();
 	// A missing or broken Address Library file turns the mod off with a box that names the file, before the first
 	// REL::ID would close the game with CommonLib's own. Nothing of ours is installed yet (no handler, task or hook),
 	// so F4SE may unload the plugin once the load says no.
 	if (!Startup::Allowed(setup)) {
 		return false;
 	}
+	LocalCoop::Install();  // nothing for an ordinary game; several copies on one PC (split-screen) get a controller each
 	CrashWatch::Install();  // a crash to desktop is written up before the game closes (CrashReport.h; bCrashReport)
 	CallGuardSetup::Install();  // the mod's calls into Windows' network and timer functions are checked as they come back (CallGuard.h; bCallGuard)
 	BugReport::Install();   // what of this PC the bug report takes out, read now (BugReport.h)
@@ -1482,7 +1494,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* a_f4se)
 	WorkshopSync::InstallBenchUse();  // a friend's E at the host's workbench opens workshop mode there, their game claiming nothing
 	WorkshopSync::InstallBenchDoor();  // workshop mode stays shut at the host's settlements for a friend the host doesn't let build
 	WorkshopSync::InstallScrapAll();  // the console's ScrapAll is refused on a friend's game in a session (it scraps the host's pieces there alone)
-	VirtualPad::Install();  // the dev channel's virtual gamepad: the game's XInput imports (dev channel only)
+	VirtualPad::Install();  // the co-op actions on a controller, and the dev channel's virtual gamepad: the game's XInput imports
 	UiMainMenuEntry::Install();  // a Multiplayer entry in the main and pause menus, after Load (UiMainMenuPlace.h)
 	CreationsReply::Install();   // Bethesda.net's answer for the Creations menu reaches only a menu that still exists (a vanilla crash)
 

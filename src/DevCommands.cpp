@@ -60,6 +60,8 @@
 #include "game/MovedObjects.h"
 #include "game/FrameStats.h"
 #include "game/GpuWatch.h"
+#include "game/Stimpaks.h"
+#include "game/UiHealthHud.h"
 #include "game/UiPingHud.h"
 #include "game/UiTalkHud.h"
 #include "game/Perf.h"
@@ -6546,6 +6548,23 @@ namespace DevCommands
 			return UiTalkHud::Describe();
 		}
 
+		// stimpak [playerId]: how many we carry; or one of ours used on that friend, as the friend menu does.
+		std::string StimpakCommand(std::string_view a_args)
+		{
+			std::uint32_t id = 0;
+			std::from_chars(a_args.data(), a_args.data() + a_args.size(), id);
+			const bool helps = id != 0 && Stimpaks::Helps(id);
+			if (id != 0) {
+				Stimpaks::UseOn(id);
+			}
+			return std::format("carried={} helps={}", Stimpaks::Carried(), helps);
+		}
+
+		std::string HealthHudState(std::string_view)
+		{
+			return UiHealthHud::Describe();
+		}
+
 		std::string PingHudState(std::string_view)
 		{
 			return UiPingHud::Describe();
@@ -6560,6 +6579,8 @@ namespace DevCommands
 		constexpr std::array COMMANDS{
 			Entry{ "status", Status },
 			Entry{ "talkhud", TalkHudState },
+			Entry{ "healthhud", HealthHudState },
+			Entry{ "stimpak", StimpakCommand },
 			Entry{ "pinghud", PingHudState },
 			Entry{ "frames", Frames },
 			Entry{ "perf", PerfStats },

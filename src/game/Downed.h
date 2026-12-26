@@ -2,6 +2,8 @@
 
 #include "Protocol.h"
 
+#include <chrono>
+
 // Downed and revive: in a session with friends, a lethal hit knocks the player down instead of
 // killing them (the game's "essential" state, held down until helped). A friend who stays next
 // to them for 2 s helps them up; after 45 s, when they give up, or once every friend is down or dead
@@ -70,6 +72,9 @@ namespace Downed
 	// player (it begins it off the main thread); with this on there is no transition for it to begin in. Off at start:
 	// it costs the glide back up to the view on every get-up.
 	void SetHelpUpCut(bool a_on);
+
+	// How long the host's rules leave a downed player for help.
+	[[nodiscard]] std::chrono::steady_clock::duration BleedOut();
 
 	[[nodiscard]] std::string Describe();
 }

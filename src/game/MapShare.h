@@ -18,6 +18,8 @@ namespace MapShare
 	// Forget what the map looked like; the next Frame takes a fresh baseline (after loading a save).
 	void Rebaseline();
 
+	// Whether a place a_player discovered was new on our map and its XP not given yet; asked once per XP, it takes them all.
+	[[nodiscard]] bool TakeNewFrom(std::uint32_t a_player);
 	// When this player last discovered a location (discoveries give XP).
 	[[nodiscard]] std::chrono::steady_clock::time_point LastDiscovery();
 

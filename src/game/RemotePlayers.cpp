@@ -153,6 +153,7 @@ namespace RemotePlayers
 			std::uint32_t        registeredId = 0;
 			std::uint8_t         health = 100;
 			bool                 downed = false;
+			Clock::time_point    downedAt{};
 			bool                 healthTold = false;  // by their game as it is now: not before their first status, nor from a load's start until the first after it
 			std::string          shownName;  // the name tag currently on the stand-in
 			Clock::time_point    knownAt{};    // when we first heard of them
@@ -3210,6 +3211,9 @@ namespace RemotePlayers
 			}
 			info.unreachable = remote.place.beyond;
 			info.statusAt = remote.statusAt;
+			info.health = remote.health;
+			info.downed = remote.downed;
+			info.downedAt = remote.downedAt;
 			if (const auto load = remote.loading.Now(now)) {
 				info.loading = true;
 				info.loadingKind = load->kind;
@@ -3270,6 +3274,9 @@ namespace RemotePlayers
 	{
 		if (const auto it = players.find(a_id); it != players.end()) {
 			it->second.health = a_percent;
+			if (a_downed && !it->second.downed) {
+				it->second.downedAt = Clock::now();
+			}
 			it->second.downed = a_downed;
 			// One that comes while they still load may be from before it.
 			it->second.healthTold = !it->second.loading.Now(Clock::now());

@@ -24,6 +24,7 @@ namespace Together
 	struct Choices
 	{
 		std::string                               friendName;  // empty: nobody beside us is looked at
+		std::uint32_t                             friendId = 0;
 		bool                                      in = false;  // we are in one: only letting go
 		std::optional<Protocol::TogetherKind>     askedFor;    // the friend asks us for this
 	};

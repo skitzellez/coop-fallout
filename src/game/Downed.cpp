@@ -1,3 +1,4 @@
+#include "game/WatchFriend.h"
 #include "game/Downed.h"
 
 #include "Config.h"
@@ -70,6 +71,7 @@ namespace Downed
 		std::uint32_t     cameraTrails = 0;      // trails begun
 		bool              helpUpCut = false;     // dev (rules cut on|off): a get-up's camera transition is ended at once
 		std::uint32_t     helpUpCuts = 0;        // transitions so ended
+		Clock::duration   bleedOut = DownRules::BLEEDOUT_TIME;  // by the session's rules, for the friends' bars
 
 		std::vector<std::vector<std::uint8_t>> outgoing;
 
@@ -78,6 +80,8 @@ namespace Downed
 		std::optional<Protocol::GroupDown> offered;     // this down's word on where to start again, as last said
 		std::optional<Clock::time_point>   spotLooked;  // when its spot was last looked for
 		std::uint32_t                      offersSent = 0;
+		std::optional<Clock::time_point>   comeBackSince;      // every friend gone: the safe spot is looked for since
+		bool                               ownStart = false;   // ... and that start is ours alone, not the group's
 		bool                               tellStart = false;  // on the way to the new start: said once they are there
 
 		RE::PlayerCharacter* Player()
@@ -789,7 +793,7 @@ namespace Downed
 				Hud::Notify(Text::Format(self.MayCrawl() ? "down.went_down_crawl" : "down.went_down", { { "key", GiveUpKey() } }));
 				// A death loads the newest save, which in a session can be many minutes old: said before it happens.
 				const auto seconds = a_step.wentDown ? std::chrono::duration_cast<std::chrono::seconds>(self.GetRules().bleedOut).count() : self.BleedOutSecondsLeft(Clock::now());
-				Hud::Notify(Text::Format(AutoSaveRules::DeathWarning({ .wentDown = true }), { { "n", seconds } }));
+				Hud::Notify(Text::Format(self.GetRules().comesBack ? "down.comes_back" : AutoSaveRules::DeathWarning({ .wentDown = true }), { { "n", seconds } }));
 			}
 			if (a_step.tellEverybody) {
 				Hud::Notify(Text::Get("down.everybody"));
@@ -864,6 +868,36 @@ namespace Downed
 				}
 				AutoSave::OnDying();  // no autosave the game still holds is made of the dead player
 				ConsoleQueue::Run("player.kill");
+			}
+		}
+
+		// Every friend has left the session, so nobody can help: up again at the last safe spot, or where we lie when there is none (or it isn't
+		// found in FIND_SPOT). Never a death: that would load an old save.
+		void ComeBack(RE::PlayerCharacter* a_player, Clock::time_point a_now)
+		{
+			constexpr auto FIND_SPOT = std::chrono::seconds(3);
+			if (!comeBackSince) {
+				comeBackSince = a_now;
+			}
+			const auto word = SafeSpots::Offer(a_player, self.downs);
+			if (!word && a_now - *comeBackSince < FIND_SPOT) {
+				return;  // on with it next frame
+			}
+			comeBackSince.reset();
+			const SafeSpot::Point at = word ? SafeSpot::Point{ word->at.x, word->at.y, word->at.z } : SafeSpot::Point{};
+			const bool            moves = word && word->spot && SafeSpots::Loaded(a_player, at);
+			if (!self.ComeBack(moves, a_now)) {
+				return;
+			}
+			if (moves) {
+				REX::INFO("Downed: nobody is left in the session to help: up again at the last safe spot ({:.0f},{:.0f},{:.0f}), no save loaded", at.x, at.y, at.z);
+				const float heading = word->heading;
+				SafeSpots::Clear();
+				SafeSpots::Move(at, heading);
+				tellStart = ownStart = true;
+			} else {
+				REX::INFO("Downed: nobody is left in the session to help: up again where we lie (no safe spot), no save loaded");
+				Hud::Notify(Text::Get("down.came_back_here"));
 			}
 		}
 
@@ -1187,12 +1221,20 @@ namespace Downed
 			}
 		}
 		Apply(player, step);
+		WatchFriend::Frame(step.watch && self.Now() == DownRules::Self::Phase::kDown);
+		if (step.comeBack) {
+			ComeBack(player, now);
+			PublishHold();
+		} else {
+			comeBackSince.reset();
+		}
 		HoldStill(self.HoldsStill(facts.dead));
 		if (self.Now() != DownRules::Self::Phase::kMoving) {
 			SafeSpots::StopMove();
 			if (std::exchange(tellStart, false) && self.IsDown()) {
 				REX::INFO("Downed: at the new start ({:.0f},{:.0f},{:.0f}){}", player->data.location.x, player->data.location.y, player->data.location.z, facts.landed ? "" : ", though the move did not come in time");
-				Hud::Notify(Text::Get(facts.landed ? "down.group" : "down.group_here"));
+				Hud::Notify(Text::Get(ownStart ? (facts.landed ? "down.came_back" : "down.came_back_here") : (facts.landed ? "down.group" : "down.group_here")));
+				ownStart = false;
 			}
 		}
 		const bool up = self.Now() == DownRules::Self::Phase::kUp && !facts.down;
@@ -1222,7 +1264,7 @@ namespace Downed
 			friendsGoneTold = false;
 		} else if (hadFriends && !enabled && !step.wentDown && !friendsGoneTold) {
 			friendsGoneTold = true;
-			Hud::Notify(Text::Format("down.friends_gone", { { "n", self.BleedOutSecondsLeft(now) } }));
+			Hud::Notify(Text::Format(self.GetRules().comesBack ? "down.alone" : "down.friends_gone", { { "n", self.BleedOutSecondsLeft(now) } }));
 		}
 		hadFriends = enabled;
 
@@ -1247,12 +1289,15 @@ namespace Downed
 	void SetRules(const Protocol::SessionRules& a_rules, std::uint64_t a_session)
 	{
 		const auto rules = DownRules::Rules::From(a_rules);
+		bleedOut = rules.bleedOut;
 		self.SetRules(rules, a_session);
 		helper.SetRules(rules);
 		if (self.RulesWaiting()) {
 			REX::INFO("Downed: new rules while we are down; they apply once we are up");
 		}
 	}
+
+	std::chrono::steady_clock::duration BleedOut() { return bleedOut; }
 
 	bool IsDown()
 	{
@@ -1376,6 +1421,7 @@ namespace Downed
 			SafeSpots::Clear();  // the way begins anew at the spot: no walk leads there from here
 			SafeSpots::Move(at, a_msg.heading);
 			tellStart = true;
+			ownStart = false;
 		} else {
 			REX::INFO("Downed: everybody is down: our player gets up where they lie ({} in a row{})", starts.Row(), a_msg.spot ? "; the spot is not loaded here" : "");
 			Hud::Notify(Text::Get("down.group_here"));
@@ -1469,7 +1515,7 @@ namespace Downed
 	std::string Describe()
 	{
 		const auto now = Clock::now();
-		return std::format("downed: essential={} essentialAnswers={} essentialTests={} notEssentialCleared={} keptEssential={} keptUps={} down={} waits={} downs={} revives={} bleedOuts={} everybodyDown={} killRetries={} standUps={} putDowns={} standUpAsks={} getUps={} unsneaks={} graphSneakStops={} downFinishes={} strayEnds={} cameraFixes={} transitionEnds={} pushesKept={} pushSites={} helped={} friendsDown={} revivesLeft={} cooldown={} rulesWaiting={} cameraTrails={} helpUpCut={} helpUpCuts={} | together={} movesLost={} offersSent={} inARow={} way={} | crawl: may={} steps={} refused={} last={} distance={:.0f} | {} | {}",
+		return WatchFriend::Describe() + std::format(" | downed: essential={} essentialAnswers={} essentialTests={} notEssentialCleared={} keptEssential={} keptUps={} down={} waits={} downs={} revives={} bleedOuts={} everybodyDown={} killRetries={} standUps={} putDowns={} standUpAsks={} getUps={} unsneaks={} graphSneakStops={} downFinishes={} strayEnds={} cameraFixes={} transitionEnds={} pushesKept={} pushSites={} helped={} friendsDown={} revivesLeft={} cooldown={} rulesWaiting={} cameraTrails={} helpUpCut={} helpUpCuts={} | together={} movesLost={} offersSent={} inARow={} way={} | crawl: may={} steps={} refused={} last={} distance={:.0f} | {} | {}",
 			essential.load(), essentialAnswers.load(std::memory_order_relaxed), essentialTests, notEssentialLeft.cleared, KeptEssentialNow(), self.keptUps, self.IsDown(), self.WaitsForHelp(), self.downs, self.revives, self.bleedOuts, self.everybodyDowns, self.killRetries, self.standUps, self.putDowns, self.standUpAsks, self.getUps, self.unsneaks, self.graphSneakStops, self.downFinishes, self.strayEnds, self.cameraFixes, self.transitionEnds, pushesKept.load(std::memory_order_relaxed), pushSites.load(std::memory_order_relaxed), helper.helped,
 			helper.FriendsDown(), self.RevivesLeft(now), self.InCooldown(now), self.RulesWaiting(), cameraTrails, helpUpCut, helpUpCuts, self.startsAgain, self.movesLost, offersSent, starts.Row(), SafeSpots::Kept(), self.MayCrawl(), crawl.steps, crawl.refused, DownRules::RefusedName(crawl.Last()),
 			crawl.distance, InputFacts(), CameraFacts(Player()));

@@ -284,6 +284,10 @@ namespace Config
 				a_settings.runInBackground = detail::ParseBool(value);
 			} else if (key == "bCompassMarkers") {
 				a_settings.compassMarkers = detail::ParseBool(value);
+			} else if (key == "bHealthBars") {
+				a_settings.healthBars = detail::ParseBool(value);
+			} else if (key == "bControllerShortcuts") {
+				a_settings.controllerShortcuts = detail::ParseBool(value);
 			} else if (key == "bTalkHud") {
 				a_settings.talkHud = detail::ParseBool(value);
 			} else if (key == "bPingHintShown") {

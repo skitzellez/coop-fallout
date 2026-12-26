@@ -506,6 +506,7 @@ namespace Together
 			looked = FriendLookedAt();
 		}
 		out.friendName = looked ? NameOf(looked) : std::string{};
+		out.friendId = looked;
 		return out;
 	}
 

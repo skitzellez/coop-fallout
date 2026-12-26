@@ -1,4 +1,5 @@
 ﻿#include "DevChannel.h"
+#include "local/LocalCoop.h"
 
 #include "Config.h"
 #include "DevCommands.h"
@@ -26,7 +27,13 @@ namespace DevChannel
 		}
 		std::filesystem::path path{ docs };
 		CoTaskMemFree(docs);
-		return path / "My Games" / "Fallout4" / "F4SE" / a_name;
+		path = path / "My Games" / "Fallout4" / "F4SE";
+		if (const auto own = LocalCoop::Folder(); !own.empty()) {
+			path /= own;
+			std::error_code ec;
+			std::filesystem::create_directories(path, ec);
+		}
+		return path / a_name;
 	}
 
 	namespace

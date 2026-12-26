@@ -3421,7 +3421,7 @@ TEST("protocol: the welcome carries the host's sQuests (protocol 58); a rule thi
 TEST("protocol: the welcome carries the host's iCatchUpXp and iGroupDifficulty (protocol 64), each within its limit; a welcome without them is short")
 {
 	static_assert(LAST_NUMBER >= 64);  // both came in 64
-	CHECK(SessionRules{}.catchUpXp == 10);     // on, modestly, unless the host says otherwise
+	CHECK(SessionRules{}.catchUpXp == 0);      // off, unless the host says otherwise: everyone gets the same XP
 	CHECK(SessionRules{}.groupDifficulty == 0);  // off unless the host says
 	for (const std::uint8_t percent : std::array<std::uint8_t, 3>{ 0, 10, 100 }) {
 		const auto out = DecodeWelcome(Encode(Welcome{ 3, 4, false, true, SessionRules{ .quests = QuestRule::kSafe, .catchUpXp = percent, .groupDifficulty = static_cast<std::uint8_t>(percent * 2) } }));

@@ -432,12 +432,17 @@ namespace FormTranslate
 		case MessageType::kHello:
 		case MessageType::kRequestWorldState:
 		case MessageType::kReportXp:
+		case MessageType::kReportWorkXp:
+		case MessageType::kReportFindXp:
+		case MessageType::kFindXp:
 		case MessageType::kPingWord:
 		case MessageType::kPingWordOf:
 		case MessageType::kReportTogether:
 		case MessageType::kTogether:
 		case MessageType::kReportChat:
 		case MessageType::kChat:
+		case MessageType::kReportStimpak:
+		case MessageType::kStimpak:
 		case MessageType::kHeartbeat:
 		case MessageType::kRevive:
 		case MessageType::kVoice:
@@ -752,6 +757,8 @@ namespace FormTranslate
 			break;
 		case MessageType::kReportQuestDone:
 		case MessageType::kQuestDone:
+		case MessageType::kReportQuestBegun:
+		case MessageType::kQuestBegun:
 			Apply<QuestDone>(a_packet, ctx, DecodeQuestDone, [&](QuestDone& m) { return ctx.Key(m.quest); }, typed);
 			break;
 		case MessageType::kReportMarkers:

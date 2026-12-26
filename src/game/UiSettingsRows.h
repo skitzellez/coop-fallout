@@ -155,11 +155,12 @@ namespace UiSettingsRows
 	}
 
 	// clang-format off
-	inline constexpr std::array<Row, 67> ROWS{ {
+	inline constexpr std::array<Row, 69> ROWS{ {
 		// --- Settings: the player's own ---
 		{ "menu.friend_faces", "menu.friend_faces_what", "bFriendFaces", Page::kSeeing, Applies::kNextSession, ON_OFF },
 		{ "menu.grenade_in_hand", "menu.grenade_in_hand_what", "bGrenadeInHand", Page::kSeeing, Applies::kNow, ON_OFF },
 		{ "menu.shot_trails", "menu.shot_trails_what", "bFriendShotTrails", Page::kSeeing, Applies::kNow, ON_OFF },
+		{ "menu.health_bars", "menu.health_bars_what", "bHealthBars", Page::kSeeing, Applies::kNow, ON_OFF },
 		{ "menu.compass_markers", "menu.compass_markers_what", "bCompassMarkers", Page::kSeeing, Applies::kNow, ON_OFF },
 		{ "menu.friends_on_map", "menu.friends_on_map_what", "bFriendsOnMap", Page::kSeeing, Applies::kNow, ON_OFF },
 		{ "menu.friends_on_map_names", "menu.friends_on_map_names_what", "bFriendsOnMapNames", Page::kSeeing, Applies::kNow, ON_OFF },
@@ -194,6 +195,7 @@ namespace UiSettingsRows
 		{ "menu.xp_share", "menu.xp_share_what", "fXpShare", Page::kSharing, Applies::kNow, XP_SHARE, "menu.unit_percent", 100,
 			[](const Config::Settings& a_s) { return detail::Number(a_s.xpShare); } },
 
+		{ "menu.controller_shortcuts", "menu.controller_shortcuts_what", "bControllerShortcuts", Page::kGame, Applies::kNow, ON_OFF },
 		{ "menu.fast_loading", "menu.fast_loading_what", "bFastLoading", Page::kGame, Applies::kNow, ON_OFF },
 		{ "menu.run_in_background", "menu.run_in_background_what", "bRunInBackground", Page::kGame, Applies::kNow, ON_OFF },
 		{ "menu.force_relay", "menu.force_relay_what", "bForceSteamRelay", Page::kGame, Applies::kNextSession, ON_OFF },

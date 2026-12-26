@@ -1312,6 +1312,44 @@ TEST("server world: a completed quest is relayed with the sender's player ID")
 	CHECK(Count(Received(f, 1), MT::kQuestDone) == 0);
 }
 
+TEST("server world: a quest accepted reaches a friend far away, once")
+{
+	Fixture    f;
+	const auto alice = JoinAs(f, 1, "Alice");
+	JoinAs(f, 2, "Bob");
+	Clear(f, { 1, 2 });
+
+	f.fake->Deliver(1, Protocol::Encode(Protocol::QuestDone{ 999, QUEST }, MT::kReportQuestBegun));
+	f.fake->Deliver(2, Protocol::Encode(Protocol::QuestDone{ 0, QUEST }, MT::kReportQuestBegun));  // the shared quest starting in Bob's game
+	f.fake->Deliver(1, Protocol::Encode(Protocol::QuestDone{ 0, RUNTIME }, MT::kReportQuestBegun));
+	const auto begun = Decoded(Received(f, 2), MT::kQuestBegun, Protocol::DecodeQuestDone);
+	REQUIRE(begun.size() == 1);
+	CHECK(begun[0].playerId == alice);
+	CHECK(begun[0].quest == QUEST);
+	CHECK(Count(Received(f, 1), MT::kQuestBegun) == 0);
+}
+
+TEST("server world: XP from a lock or a workbench reaches the friends whole, at the pace of play")
+{
+	Fixture    f;
+	const auto alice = JoinAs(f, 1, "Alice");
+	JoinAs(f, 2, "Bob");
+	Clear(f, { 1, 2 });
+
+	f.fake->Deliver(1, Protocol::Encode(Protocol::XpGain{ 0, 25.0f }, MT::kReportWorkXp));
+	const auto got = Decoded(Received(f, 2), MT::kPartyXp, Protocol::DecodeXpGain);
+	REQUIRE(got.size() == 1);
+	CHECK(got[0].playerId == alice);
+	CHECK(got[0].xp == 25.0f);
+	f.fake->Deliver(1, Protocol::Encode(Protocol::XpGain{ 0, 22.0f }, MT::kReportFindXp));
+	CHECK(Count(Received(f, 2), MT::kFindXp) == 1);
+	CHECK(Count(Received(f, 1), MT::kPartyXp) == 0);
+	for (int i = 0; i < 100; ++i) {
+		f.fake->Deliver(1, Protocol::Encode(Protocol::XpGain{ 0, 100.0f }, MT::kReportWorkXp));
+	}
+	CHECK(Count(Received(f, 2), MT::kPartyXp) < 20);
+}
+
 // ---- NPC ownership ----------------------------------------------------------------------
 
 TEST("server world: the first claim on an NPC wins and everyone is told")
@@ -2161,6 +2199,33 @@ TEST("server world: hits on unknown players or yourself are dropped")
 	f.fake->Deliver(1, Hit(0, 10.0f, false, NPC));
 	CHECK(Count(Received(f, 1), MT::kPlayerDamaged) == 0);
 	CHECK(Count(Received(f, 2), MT::kPlayerDamaged) == 0);
+}
+
+TEST("server world: a Stimpak reaches the friend beside us alone, while they are up")
+{
+	Fixture    f;
+	const auto alice = JoinAs(f, 1, "Alice");
+	const auto bob = JoinAs(f, 2, "Bob");
+	JoinAs(f, 3, "Carol");
+	Together(f, { 1, 2, 3 });
+	Protocol::PlayerStatus status;
+	status.health = 40;
+	f.fake->Deliver(2, Protocol::Encode(status, MT::kReportStatus));
+	Clear(f, { 1, 2, 3 });
+	f.fake->Deliver(1, Protocol::Encode(Protocol::Revive{ bob }, MT::kReportStimpak));
+	const auto got = Decoded(Received(f, 2), MT::kStimpak, Protocol::DecodeRevive);
+	REQUIRE(got.size() == 1);
+	CHECK(got[0].playerId == alice);
+	CHECK(Count(Received(f, 3), MT::kStimpak) == 0);
+
+	status.health = 0;
+	status.downed = true;
+	f.fake->Deliver(2, Protocol::Encode(status, MT::kReportStatus));
+	Clear(f, { 1, 2, 3 });
+	f.fake->Deliver(1, Protocol::Encode(Protocol::Revive{ bob }, MT::kReportStimpak));
+	f.fake->Deliver(1, Protocol::Encode(Protocol::Revive{ alice }, MT::kReportStimpak));
+	CHECK(Count(Received(f, 2), MT::kStimpak) == 0);
+	CHECK(Count(Received(f, 1), MT::kStimpak) == 0);
 }
 
 TEST("server world: a revive reaches the downed player with the helper's ID")
@@ -3260,6 +3325,34 @@ TEST("server trust: a death its runner's game says a friend's blow dealt is that
 	REQUIRE(deaths.size() == 1);
 	CHECK(deaths[0].refId == NPC3);
 	CHECK(Protocol::KillerOf(deaths[0]) == 0);
+}
+
+TEST("server: a body moved by hand by a player beside it lies there for everyone; not one far off, nor a report that crossed the first")
+{
+	Server::Options options;
+	Fixture    f{ options };
+	JoinAs(f, 1, "Alice");
+	const auto bob = JoinAs(f, 2, "Bob");
+	Together(f, { 1, 2 });
+	const auto at = [](float a_x) {
+		return Protocol::Encode(Protocol::ActorDeath{ .refId = NPC, .x = a_x, .y = 10.0f, .z = 10.0f }, MT::kReportDeath);
+	};
+	f.fake->Deliver(1, at(100.0f));
+	Clear(f, { 1, 2 });
+	f.fake->Deliver(2, at(400.0f));  // both games saw it die: the first word stands
+	CHECK(Count(Received(f, 1), MT::kActorDied) == 0);
+
+	f.Advance(60s);
+	Together(f, { 1, 2 });
+	Clear(f, { 1, 2 });
+	f.fake->Deliver(2, at(700.0f));
+	const auto moved = Decoded(Received(f, 1), MT::kActorDied, Protocol::DecodeActorDeath);
+	REQUIRE(moved.size() == 1);
+	CHECK(moved[0].x == 700.0f);
+	CHECK(moved[0].playerId == bob);
+	CHECK(Protocol::KillerOf(moved[0]) == 0);
+	f.fake->Deliver(2, at(90000.0f));  // nobody carries a body that far
+	CHECK(Count(Received(f, 1), MT::kActorDied) == 0);
 }
 
 TEST("server trust: a friend whose blows on an NPC are long past is not named as its killer, and one who fought it but doesn't run it can name the other fighter")

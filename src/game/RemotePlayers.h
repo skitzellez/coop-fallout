@@ -79,6 +79,9 @@ namespace RemotePlayers
 		std::chrono::steady_clock::time_point statusAt{};  // when their latest status came (SetMenu, called for each); none yet: the epoch
 		bool                                 loading = false;      // their game is loading (their notice, SetLoading), until a later state of theirs
 		std::uint8_t                         loadingKind = 0;      // what it loads (Protocol::LoadingKind), while loading
+		std::uint8_t                         health = 100;         // percent, by their last report (SetHealth); 0: down or dead
+		bool                                 downed = false;       // knocked down, waiting for help
+		std::chrono::steady_clock::time_point downedAt{};          // when we heard they went down, while downed
 	};
 
 	[[nodiscard]] std::vector<Info> List();

@@ -258,7 +258,7 @@ TEST("settings rows: the values a row shows, a player's own value from the ini i
 	CHECK(shown("iReviveHealth") == "30%");
 	CHECK(shown("iMaxRevives") == "No limit");
 	CHECK(shown("iReviveWindowMinutes") == "Per fight");
-	CHECK(shown("fXpShare") == "50%");
+	CHECK(shown("fXpShare") == "100%");
 	CHECK(shown("fGroupVatsSpeed") == "30%");
 	CHECK(shown("fVoiceRange") == "60 m");
 	CHECK(shown("fFriendsOnMapScale") == "x1");
@@ -386,10 +386,10 @@ TEST("settings rows: the two [beta] switches are rows of the player's own, off b
 {
 	// The counts the tables hold: the two beta rows came off the ini-only list (bQuestClassifierShadow) or are new
 	// (bEngineMovement), and nothing else moved. The ini-only keys added since: the engine trace's sEngineTrace (#948) and bChainHooks (#1002).
-	CHECK(UiSettingsRows::ROWS.size() == 67u);  // and bTextChat (Voice), bForceSteamRelay (Game), the radio's, bCreatureKillMoves, sWhoBuilds and bGroupRestart, new ones
+	CHECK(UiSettingsRows::ROWS.size() == 69u);  // and bControllerShortcuts (Game), bHealthBars (Friends you see), bTextChat (Voice), bForceSteamRelay (Game), the radio's, bCreatureKillMoves, sWhoBuilds and bGroupRestart, new ones
 	CHECK(UiSettingsRows::INI_ONLY.size() == 21u);  // and sEngineTrace came on it with the engine trace, bChainHooks with hook chaining, bPingHintShown with the ping hint
-	CHECK(UiSettingsRows::Count(UiSettingsRows::Page::kSeeing) == 8u);
-	CHECK(UiSettingsRows::Count(UiSettingsRows::Page::kGame) == 6u);
+	CHECK(UiSettingsRows::Count(UiSettingsRows::Page::kSeeing) == 9u);
+	CHECK(UiSettingsRows::Count(UiSettingsRows::Page::kGame) == 7u);
 	for (const auto key : { std::string_view{ "bEngineMovement" }, std::string_view{ "bQuestClassifierShadow" } }) {
 		CHECK(std::ranges::find(UiSettingsRows::INI_ONLY, key) == UiSettingsRows::INI_ONLY.end());
 	}

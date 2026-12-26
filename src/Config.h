@@ -115,6 +115,11 @@ namespace Config
 		// is behind loading-screen crashes.
 		bool compassMarkers = true;
 
+		// Friends' names and health bars over their heads (bHealthBars; UiHealthHud).
+		bool healthBars = true;
+		// The co-op actions on a controller: View held with the D-pad (bControllerShortcuts; PadChords.h).
+		bool controllerShortcuts = true;
+
 		// A microphone and its level near the bottom of the screen while transmitting (bTalkHud; UiTalkHud).
 		bool talkHud = true;
 
@@ -151,8 +156,8 @@ namespace Config
 		// (bVoiceLines, bExperimentalVoiceLines, both off by now in most ini files) are not read.
 		bool spokenLines = true;
 
-		// Share of a friend's kill XP you get (0 = off, 1 = all of it).
-		float xpShare = 0.5f;
+		// Share of a friend's kill, lock, terminal and crafting XP you get (0 = off, 1 = all of it).
+		float xpShare = 1.0f;
 
 		// Hotkeys (Windows virtual-key codes, hex). 0 = off.
 		std::uint32_t keyMenu = 0x70;        // F1: the multiplayer menu (host, join, who's here, settings)
@@ -246,7 +251,7 @@ namespace Config
 		std::uint8_t legendary = 1;
 		// Catch-up XP (iCatchUpXp, common/CatchUpXp.h): the percent of extra kill XP a player earns for each level they
 		// are below the players' average level, and the percent less of friends' kill XP for each level above. 0: off.
-		std::uint8_t catchUpXp = 10;
+		std::uint8_t catchUpXp = 0;
 		// Group difficulty (iGroupDifficulty, common/GroupDifficulty.h): the percent tougher enemies are for each player
 		// in the session beyond the first. 0: off.
 		std::uint8_t groupDifficulty = 0;

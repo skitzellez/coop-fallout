@@ -1,4 +1,5 @@
 ﻿#include "net/Session.h"
+#include "local/LocalCoop.h"
 #include "net/FriendReports.h"
 
 #include "BugReport.h"
@@ -103,6 +104,7 @@
 #include "game/Story.h"
 #include "game/StoryShare.h"
 #include "game/TerminalSync.h"
+#include "game/Stimpaks.h"
 #include "game/Together.h"
 #include "game/Chat.h"
 #include "game/Traps.h"
@@ -1223,6 +1225,11 @@ namespace Session
 					Party::ApplyXp(*msg);
 				}
 				break;
+			case MessageType::kFindXp:
+				if (const auto msg = Protocol::DecodeXpGain(a_data)) {
+					Party::ApplyFindXp(*msg);
+				}
+				break;
 			case MessageType::kDropPlaced:
 				if (const auto msg = Protocol::DecodeDroppedItem(a_data)) {
 					// A gift, in a container, is Gifts'; a loose drop is Drops', and so is a gift whose container went (lying
@@ -1403,6 +1410,11 @@ namespace Session
 					Downed::ApplyRevive(*msg);
 				}
 				break;
+			case MessageType::kStimpak:
+				if (const auto msg = Protocol::DecodeRevive(a_data)) {
+					Stimpaks::Hear(*msg);
+				}
+				break;
 			case MessageType::kChat:
 				if (const auto msg = Protocol::DecodeChat(a_data)) {
 					Chat::Hear(*msg);
@@ -1421,6 +1433,11 @@ namespace Session
 			case MessageType::kQuestDone:
 				if (const auto msg = Protocol::DecodeQuestDone(a_data)) {
 					QuestSync::ApplyDone(*msg);
+				}
+				break;
+			case MessageType::kQuestBegun:
+				if (const auto msg = Protocol::DecodeQuestDone(a_data)) {
+					QuestSync::ApplyBegun(*msg);
 				}
 				break;
 			case MessageType::kQuestReward:
@@ -1665,6 +1682,7 @@ namespace Session
 			MenuBadges::DropAll();
 			MenuBadges::Release();  // the model and our node it hangs under go with the session
 			Chat::Reset();
+			Stimpaks::Reset();
 			Together::Reset();  // our player out of a hug, before the friends' figures go
 			PlacingPreview::Release();  // and the pieces friends were placing
 			Party::Reset();
@@ -1897,6 +1915,11 @@ namespace Session
 		options.approveJoins = true;  // a joiner by address waits for our word; Steam friends are not asked about
 		// With Steam, friends never connect over UDP, so only our own game may (no firewall prompt).
 		options.udpLoopbackOnly = steamMode;
+		if (LocalCoop::Player() > 0) {
+			// Split-screen: only games on this PC can reach the port at all, so nobody needs to be let in by hand.
+			options.udpLoopbackOnly = true;
+			options.approveJoins = false;
+		}
 		options.hostIdentity = OurIdentity();  // our Hello says this: the server knows our connection as the host's
 		options.friendlyFire = settings.friendlyFire;
 		options.sharedStory = settings.sharedStory;
@@ -2563,6 +2586,11 @@ namespace Session
 		for (const auto& line : Chat::TakeOutgoing()) {
 			if (welcomed) {
 				SendOut(Protocol::Encode(line, Protocol::MessageType::kReportChat), true);
+			}
+		}
+		for (const auto& whom : Stimpaks::TakeOutgoing()) {
+			if (welcomed) {
+				SendOut(Protocol::Encode(whom, Protocol::MessageType::kReportStimpak), true);
 			}
 		}
 		for (const auto& word : Together::TakeOutgoing()) {

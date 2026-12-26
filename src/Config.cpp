@@ -4,6 +4,7 @@
 #include "IniFile.h"
 #include "Log.h"
 #include "Platform.h"
+#include "local/LocalCoop.h"
 #include "SessionLevel.h"
 #include "StorySetting.h"
 #include "game/UiAddressEntry.h"
@@ -41,6 +42,9 @@ namespace Config
 		// a new one goes beside the plugin, in the Plugins folder it found.
 		std::filesystem::path IniPath()
 		{
+			if (LocalCoop::Player() > 0) {  // several copies on one PC: each player's own settings
+				return Platform::GamePath(FOLDER) / std::format("F4Multiplayer.p{}.ini", LocalCoop::Player());
+			}
 			auto            path = Platform::GamePath(PATH);
 			std::error_code ec;
 			if (!std::filesystem::exists(path, ec)) {

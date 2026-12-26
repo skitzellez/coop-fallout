@@ -138,12 +138,12 @@ opens the list of its values. A value written in the ini by hand that the menu d
 you pick another.
 
 - *Friends you see*: `bFriendFaces` (from your next session), `bGrenadeInHand`, `bFriendShotTrails`,
-  `bCompassMarkers`, `bFriendsOnMap`, `bFriendsOnMapNames`, `fFriendsOnMapScale`.
+  `bHealthBars`, `bCompassMarkers`, `bFriendsOnMap`, `bFriendsOnMapNames`, `fFriendsOnMapScale`.
 - *Voice*: `bVoiceChat`, `bVoiceOpenMic`, `fVoiceRange`, `bSpokenLines`.
 - *Playing together*: `bVatsSkipsFriends`, `bVatsSkipsFriendsCompanions`, `bLendPowerArmor`,
   `bPutAwayOwnSettlements`, `bPutAwayWalkThrough` (from your next session), `bHideTutorials`.
 - *Sharing*: `bSyncQuests`, `bSharedRadiants`, `bShareMap`, `bSyncTime`, `fXpShare`.
-- *Game*: `bFastLoading`, `bRunInBackground`, `bForceSteamRelay` (from your next session), `sPlayerName` (your character's name or your Steam name, from your
+- *Game*: `bControllerShortcuts`, `bFastLoading`, `bRunInBackground`, `bForceSteamRelay` (from your next session), `sPlayerName` (your character's name or your Steam name, from your
   next session; a name of your own is written in the ini), `sLanguage` (from the next start of the game).
 - *Password*: `sPassword`. The hotkeys are on the main page's *Keybinds*.
 - *Session options*, which count at once in the session you host, but for the ones marked *: *Session and story* (`iMaxPlayers`, `bSaveSession`, `sStory`*,
@@ -323,7 +323,7 @@ host: choose *Stop hosting*, then *Host a session* again.
   players join, leave and level up), `highest` is the highest level anyone in the session has reached, `host` is the
   host's, and `own` lets each game use its own player's level, as before (you may then see different enemies). An
   enemy keeps the level it was built at, in your save too. The dedicated server takes it as `--npc-level`.
-- `iCatchUpXp` (10): catch-up XP. A player below the average level of the players in the session earns this percent
+- `iCatchUpXp` (0): catch-up XP. A player below the average level of the players in the session earns this percent
   more XP for each of their own kills for each level they are behind (at most double), until the levels meet; a
   player above it gets this percent less of friends' kill XP for each level ahead, never less of their own. 0 is off.
   At 10, five levels behind means half as much again. The dedicated server takes it as `--catch-up-xp`.
@@ -362,6 +362,8 @@ These change only your own game. Set them as you like; friends don't need the sa
   device they play on. `bTalkHud` (true): a microphone on the HUD while you talk. All three are on the menu's Voice page (Settings > Voice).
 - `iFriendRadioVolume` (50): how loud the radios and holotapes on friends' Pip-Boys are for you, in percent (0: you hear none). On the menu's Voice page.
 - `bSpokenLines` (true): hear what's said near you in a friend's game.
+- `bHealthBars` (true): a friend's name and health bar over their head.
+- `bControllerShortcuts` (true): the co-op actions on a controller, View held with the D-pad.
 - `bCompassMarkers` (true): friends' markers on your compass, with an arrow for a friend above or below you.
 - `bFriendFaces` (true): friends' stand-ins wear their own face. Off, they all have the settler's face.
 - `bGrenadeInHand` (true): a friend's grenade is seen in their stand-in's hand as they throw.
@@ -379,7 +381,7 @@ These change only your own game. Set them as you like; friends don't need the sa
   stands parked. They press E on it to ask and again to get in, wear your pieces and fusion core, and it comes back
   to you where they get out, worn as they left it. The pieces stay yours. Off, nobody borrows your frames.
 - `bSyncTime` (true): you follow the host's time of day and weather. If the host turns it off, nobody follows.
-- `fXpShare` (0.5): the share of a friend's kill XP you get.
+- `fXpShare` (1.0): the share of a friend's XP from kills, locks, terminals and crafting you get.
 - `bSyncQuests` (true): turn it off and your game leaves the shared quests: nothing comes to you, nothing goes out.
 - `bSharedRadiants` (true): needs `bSyncQuests` and the shared story. Everyone in the session needs it on for the
   repeatable jobs to match.

@@ -411,6 +411,9 @@ namespace Protocol
 	//   256, 257  high fives, hugs and holding hands (kReportTogether, kTogether)
 	//   258       the whole group down (kGroupDown)
 	//   260, 261  a line of text chat (kReportChat, kChat)
+	//   280, 281  a Stimpak used on a friend (kReportStimpak, kStimpak); COOP Fallout's own, apart from the numbers above
+	//   282, 283  a quest accepted (kReportQuestBegun, kQuestBegun), 284 XP from locks, terminals and crafting (kReportWorkXp),
+	//   and 285, 286 XP from a place discovered (kReportFindXp, kFindXp); its own too
 	// A new type also goes in IsMessageType() and Samples() in tests/ProtocolSamples.h (the tests fail to build or fail without them), so the robustness tests reach its decoder.
 	// Up to 254 a type is one byte on the wire. 255 is none: it says that the real one follows in two bytes, and those
 	// begin at 256, so each type has one way to be written (Writer, Reader::Type; PeekType for a packet not read yet).
@@ -626,6 +629,13 @@ namespace Protocol
 		kGroupDown = 258,         // both ways: where our downed player lies and the safe spot our game knows; and to that player alone: everybody is down, start again there (GroupDown)
 		kReportChat = 260,        // (client -> server) a line of text chat the sender wrote (Chat)
 		kChat = 261,              // a line another player wrote, to everyone else in the session (Chat, with the writer's id)
+		kReportStimpak = 280,     // (client -> server) the sender used one of their Stimpaks on a friend beside them (Revive: whom)
+		kStimpak = 281,           // a friend used one of theirs on you (Revive: who)
+		kReportQuestBegun = 282,  // (client -> server) the sender accepted a quest (QuestDone: which)
+		kQuestBegun = 283,        // another player accepted a quest, wherever they are (QuestDone)
+		kReportWorkXp = 284,      // (client -> server) XP the sender got for no kill and no quest: a lock, a terminal, a workbench, a talk (XpGain); friends hear it as kPartyXp
+		kReportFindXp = 285,      // (client -> server) XP the sender got for a place they discovered (XpGain)
+		kFindXp = 286,            // another player's, for those whose own game didn't discover it (XpGain)
 		kPlacing = 252,           // both ways: the piece the sender (or another player) holds in workshop mode now, or that they hold none (Placing)
 	};
 
@@ -858,7 +868,7 @@ namespace Protocol
 		// players' average level (at most doubling it), and the percent less of friends' kill XP for each level above
 		// (iCatchUpXp; protocol 64, the byte after quests). 0: off, every game's XP as the game gives it. On at 10 unless
 		// the host says otherwise.
-		std::uint8_t catchUpXp = 10;
+		std::uint8_t catchUpXp = 0;
 		// Group difficulty (common/GroupDifficulty.h): the percent tougher enemies are for each player in the session
 		// beyond the first, as every game's hits taking that much less off NPCs (iGroupDifficulty; protocol 64, the byte
 		// after catchUpXp). 0: off.

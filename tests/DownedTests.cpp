@@ -1824,6 +1824,7 @@ TEST("downed rules: the bleed-out time is the host's, and a reminder comes only 
 	for (const auto& [seconds, expected] : cases) {
 		Protocol::SessionRules session;
 		session.bleedOutSeconds = static_cast<std::uint16_t>(seconds);
+		session.groupRestart = false;  // with it on nobody dies of the time (Rules::comesBack)
 		Game game;
 		auto now = Start();
 		game.self.SetRules(DownRules::Rules::From(session));
@@ -2340,6 +2341,7 @@ TEST("downed rules: a shorter bleed-out applies to the next down")
 {
 	Protocol::SessionRules shorter;
 	shorter.bleedOutSeconds = 10;
+	shorter.groupRestart = false;  // with it on nobody dies of the time (Rules::comesBack)
 	Game game;
 	auto now = Start();
 	game.Run(now, 1s);
@@ -2402,6 +2404,7 @@ namespace
 	void DownIn(Game& a_game, Clock::time_point& a_now, bool a_crawl = true)
 	{
 		Protocol::SessionRules session;
+		session.groupRestart = false;
 		session.downedCrawl = a_crawl;
 		a_game.self.SetRules(DownRules::Rules::From(session));
 		a_game.Run(a_now, 1s);

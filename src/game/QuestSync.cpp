@@ -149,6 +149,8 @@ namespace QuestSync
 
 		// A quest that completes this soon after a stage from another player was completed by them.
 		constexpr auto REMOTE_COMPLETION_WINDOW = 10s;
+		// A quest that begins here this soon after a friend said they accepted it is theirs, reaching this game.
+		constexpr auto BEGUN_BY_FRIEND = 10min;
 		// Stages a quest's script sets this soon after another player's stage are its reaction to
 		// that stage, not this player's progress: every game that applies it gets there by itself. Unless
 		// the friends never have them (StageLog::QuickSteps): then they are this player's own, done quickly.
@@ -196,6 +198,8 @@ namespace QuestSync
 		};
 		std::unordered_map<std::uint32_t, Seen>          doneStages;
 		std::unordered_map<std::uint32_t, std::uint8_t>  safeQuests;  // SafeKindOf, by form ID, once looked up
+		std::unordered_map<std::uint32_t, bool>          knownBegun;   // whether an objective was shown at the last look, per quest
+		std::unordered_map<std::uint32_t, Clock::time_point> begunTold;  // quests a friend said they accepted, and when
 		std::unordered_map<std::uint32_t, bool>          knownDone;    // last completed state seen per quest
 		std::unordered_map<std::uint32_t, Clock::time_point> remoteStageAt;  // when another player last moved it
 		StageLog::Queue                                  waiting;  // stages from other players, until they are set here
@@ -4391,6 +4395,18 @@ namespace QuestSync
 		Hud::Notify(Text::Format("quest.completed", { { "player", RemotePlayers::NameOf(a_done.playerId) }, { "quest", name } }));
 	}
 
+	void ApplyBegun(const Protocol::QuestDone& a_begun)
+	{
+		begunTold[a_begun.quest] = Clock::now();
+		const auto quest = RE::TESForm::GetFormByID<RE::TESQuest>(a_begun.quest);
+		const char* name = quest ? quest->GetFullName() : nullptr;
+		if (!name || !*name) {
+			return;
+		}
+		REX::INFO("QuestSync: player {} accepted {:08X} '{}'", a_begun.playerId, a_begun.quest, name);
+		Hud::NotifyToRead(Text::Format("quest.accepted", { { "player", RemotePlayers::NameOf(a_begun.playerId) }, { "quest", ShownName(quest, name) } }));
+	}
+
 	void Frame(bool a_inSession, bool a_hosting)
 	{
 		const auto now = Clock::now();
@@ -4660,7 +4676,25 @@ namespace QuestSync
 
 		unstarted.Expire(now);
 		for (const auto quest : AllQuests()) {
-			if (!quest || !Watched(quest)) {
+			if (!quest) {
+				continue;
+			}
+			// Accepted here (its first objective shown), any quest with a name: tell the friends. Not one a friend's play began.
+			const bool begun = PlayerStarted(quest);
+			const auto [begunIt, firstSight] = knownBegun.try_emplace(quest->GetFormID(), begun);
+			if (!firstSight && begunIt->second != begun) {
+				begunIt->second = begun;
+				const auto  begunId = quest->GetFormID();
+				const auto  moved = remoteStageAt.find(begunId);
+				const auto  told = begunTold.find(begunId);
+				const char* name = quest->GetFullName();
+				if (begun && a_inSession && report && !Story::InOpening() && name && *name && (begunId >> 24) != 0xFF && !(quest->data.flags & QUEST_COMPLETED) &&
+					!(moved != remoteStageAt.end() && now - moved->second < REMOTE_COMPLETION_WINDOW) && !(told != begunTold.end() && now - told->second < BEGUN_BY_FRIEND)) {
+					REX::INFO("QuestSync: accepted here: {:08X} '{}'; the friends are told", begunId, name);
+					outgoing.Add(Protocol::Encode(Protocol::QuestDone{ 0, begunId }, Protocol::MessageType::kReportQuestBegun), false, false);
+				}
+			}
+			if (!Watched(quest)) {
 				continue;
 			}
 			const auto id = quest->GetFormID();
@@ -5014,6 +5048,7 @@ namespace QuestSync
 		doneStages.clear();
 		miscStages.clear();
 		knownDone.clear();
+		knownBegun.clear();
 		remoteStageAt.clear();
 		quickSteps.Clear();
 		firstReports.Clear();

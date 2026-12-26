@@ -1,4 +1,5 @@
 #include "Log.h"
+#include "local/LocalCoop.h"
 
 #include "LogRotation.h"
 #include "Redact.h"
@@ -64,7 +65,7 @@ namespace Log
 		std::filesystem::path folder{ docs };
 		CoTaskMemFree(docs);
 		const auto data = F4SE::PluginVersionData::GetSingleton();
-		path = folder / "My Games" / a_saveFolder / "F4SE" / std::format("{}.log", data ? data->GetPluginName() : "F4Multiplayer"sv);
+		path = folder / "My Games" / a_saveFolder / "F4SE" / std::format("{}{}.log", data ? data->GetPluginName() : "F4Multiplayer"sv, LocalCoop::Suffix());
 		return LogRotation::Rotate(path, KEEP);
 	}
 

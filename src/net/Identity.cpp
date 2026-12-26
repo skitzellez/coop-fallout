@@ -1,4 +1,5 @@
 #include "net/Identity.h"
+#include "local/LocalCoop.h"
 
 #include "net/IdentityFile.h"
 
@@ -20,7 +21,13 @@ namespace Identity
 		}
 		std::filesystem::path path{ docs };
 		CoTaskMemFree(docs);
-		return path / "My Games" / "Fallout4" / "F4SE";
+		path = path / "My Games" / "Fallout4" / "F4SE";
+		if (const auto own = LocalCoop::Folder(); !own.empty()) {  // several copies on one PC are different players
+			path /= own;
+			std::error_code ec;
+			std::filesystem::create_directories(path, ec);
+		}
+		return path;
 	}
 
 	namespace

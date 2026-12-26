@@ -2,6 +2,7 @@
 
 #include "Config.h"
 #include "game/Hotkeys.h"
+#include "game/PadChords.h"
 #include "game/PadPlan.h"
 #include "game/SaveGuard.h"
 
@@ -62,7 +63,28 @@ namespace VirtualPad
 		std::atomic<Clock::rep>    lastAnswer{ 0 };  // when the game last read our pad
 		std::atomic<unsigned long> readerThread{ 0 };
 
-		unsigned long Answer(unsigned long a_index, XState* a_state, GetStateFn a_real)
+		// The co-op actions on a controller (PadChords.h), one for each the game may read.
+		std::mutex             chordLock;
+		PadChords::Chords      chords[4];
+		PadPlan::Packets       chordPackets[4];
+		std::atomic<bool>      chordsOn{ false };     // in play in a session: the main thread says so each frame
+		std::atomic<Clock::rep> chordsSaidAt{ 0 };
+
+		// Between the controller and the game: what is a co-op action the game doesn't see.
+		void Chord(unsigned long a_index, XState* a_state)
+		{
+			if (a_index >= std::size(chords) || !Config::Get().controllerShortcuts) {
+				return;
+			}
+			const auto now = Clock::now();
+			// The main thread has stopped (a load): not in play.
+			const bool on = chordsOn.load() && now - Clock::time_point{ Clock::duration{ chordsSaidAt.load() } } < std::chrono::milliseconds(500);
+			std::scoped_lock l{ chordLock };
+			a_state->pad = chords[a_index].Filter(a_state->pad, now, on);
+			a_state->packet = chordPackets[a_index].Number(a_state->pad);
+		}
+
+		unsigned long AnswerPlain(unsigned long a_index, XState* a_state, GetStateFn a_real)
 		{
 			++reads[std::min<unsigned long>(a_index, 3)];
 			if (a_index == PAD_INDEX && plugged.load() && a_state) {
@@ -78,6 +100,15 @@ namespace VirtualPad
 				return OK;
 			}
 			return a_real ? a_real(a_index, a_state) : 1167;  // ERROR_DEVICE_NOT_CONNECTED
+		}
+
+		unsigned long Answer(unsigned long a_index, XState* a_state, GetStateFn a_real)
+		{
+			const auto result = AnswerPlain(a_index, a_state, a_real);
+			if (result == OK && a_state) {
+				Chord(a_index, a_state);
+			}
+			return result;
 		}
 
 		unsigned long GetStateHook(unsigned long a_index, XState* a_state) { return Answer(a_index, a_state, realGetState); }
@@ -178,7 +209,7 @@ namespace VirtualPad
 			if (hooked.empty()) {
 				REX::WARN("Pad: the game imports no XInput function; the virtual pad is off");
 			} else {
-				REX::INFO("Pad: hooked the game's XInput imports for the dev channel's virtual pad: {}", hooked);
+				REX::INFO("Pad: hooked the game's XInput imports for the co-op actions on a controller: {}", hooked);
 			}
 		}
 
@@ -319,10 +350,21 @@ namespace VirtualPad
 
 	void Install()
 	{
-		if (!Config::Get().devChannel) {
-			return;
-		}
 		PatchImports();
+	}
+
+	std::vector<PadChords::Action> TakeChords(bool a_on)
+	{
+		chordsSaidAt = Clock::now().time_since_epoch().count();
+		chordsOn = a_on;
+		std::vector<PadChords::Action> out;
+		std::scoped_lock               l{ chordLock };
+		for (auto& one : chords) {
+			for (const auto action : one.TakeActions()) {
+				out.push_back(action);
+			}
+		}
+		return out;
 	}
 
 	bool Plugged()

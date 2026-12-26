@@ -25,6 +25,7 @@
 #include "game/RemotePlayers.h"
 #include "ChatRules.h"
 #include "game/Chat.h"
+#include "game/Stimpaks.h"
 #include "game/Together.h"
 #include "game/UiChatEntry.h"
 #include "LocalAddress.h"
@@ -656,10 +657,12 @@ namespace UiPages
 																							 } } });
 		}
 
-		// Back to where the password page was opened from.
+		bool passwordFromSettings = false;  // the password page was opened from the settings, not from the host controls
+
+		// Back to where the password page was opened from. Not hosting (any more), there are no host controls to go back to.
 		void LeavePasswordPage()
 		{
-			if (Session::GetStatus().hosting) {
+			if (!passwordFromSettings && Session::GetStatus().hosting) {
 				ShowHostControls(0);
 			} else {
 				nextPage.keepRow = true;
@@ -743,6 +746,7 @@ namespace UiPages
 		void ShowHostPassword()
 		{
 			if (inPanel) {
+				passwordFromSettings = false;
 				ShowPasswordPage();
 				return;
 			}
@@ -1544,6 +1548,9 @@ namespace UiPages
 				rows.push_back({ Text::Get("together.no"), [] { Together::Answer(false); } });
 			} else if (!a_choices.friendName.empty()) {
 				body = Text::Format("together.with", { { "player", a_choices.friendName } });
+				if (Stimpaks::Helps(a_choices.friendId)) {
+					rows.push_back({ Text::Format("stimpak.use", { { "n", Stimpaks::Carried() } }), [id = a_choices.friendId] { Stimpaks::UseOn(id); } });
+				}
 				rows.push_back({ Text::Get("together.hug"), [] { Together::Ask(TogetherKind::kHug); } });
 				rows.push_back({ Text::Get("together.five"), [] { Together::Ask(TogetherKind::kHighFive); } });
 				rows.push_back({ Text::Get("together.hands"), [] { Together::Ask(TogetherKind::kHands); } });
@@ -1819,7 +1826,11 @@ namespace UiPages
 				entries.push_back({ Text::Get(UiSettingsRows::PageName(group)), [group] { ShowGroup(group, 0); } });
 			}
 			if (inPanel) {
-				entries.push_back({ Text::Get("menu.hc_password_button"), ShowPasswordPage, Text::Get("menu.pw_setting_hint") });
+				entries.push_back({ Text::Get("menu.hc_password_button"), [] {
+									   passwordFromSettings = true;
+									   ShowPasswordPage();
+								   },
+					Text::Get("menu.pw_setting_hint") });
 			}
 			entries.push_back({ Text::Get("menu.session_options"), [] { ShowSessionOptions(0); }, inPanel ? Text::Get("menu.session_options_what") : std::string{} });
 			ShowPaged(Text::Get("menu.settings_saved"), std::move(entries), a_page, ShowSettings, { Text::Get("menu.back"), ShowMain });

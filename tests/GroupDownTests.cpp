@@ -1019,6 +1019,103 @@ TEST("group down, our own: the link lost, the host or every friend gone while we
 	CHECK(lost([](auto&) {}) <= DownRules::START_WAIT);
 }
 
+TEST("watching: with a friend still standing the time runs out, or is given up, and they lie there until helped, never a death")
+{
+	for (const bool gaveUp : { false, true }) {
+		Player player;
+		player.self.SetRules({ .groupRestart = true, .comesBack = true });
+		player.Fall();
+		if (gaveUp) {
+			player.self.GiveUp();
+		} else {
+			player.Run(DownRules::BLEEDOUT_TIME - 1s);
+			CHECK(!player.Frame().watch);
+			player.Run(1s);
+		}
+		CHECK(player.Frame().watch);
+		for (int i = 0; i < 60; ++i) {  // ten minutes, as good as for ever
+			player.now += 10s;
+			const auto step = player.Frame();
+			CHECK(step.watch);
+			CHECK(!step.comeBack);
+			CHECK(step.secondsLeft < 0);
+		}
+		CHECK(player.self.WaitsForHelp());
+		CHECK(player.facts.essential);
+		CHECK(player.kills == 0);
+		CHECK(player.ups == 0);
+		REQUIRE(player.self.Revive(player.now));
+		CHECK(player.Ends() <= 200ms);
+		CHECK(player.self.Now() == Phase::kUp);
+		CHECK(player.kills == 0);
+		// Down again: a whole new wait.
+		player.Fall();
+		CHECK(!player.Frame().watch);
+	}
+}
+
+TEST("watching: the game stands them up past the time, and they are put down again, not killed")
+{
+	Player player;
+	player.self.SetRules({ .groupRestart = true, .comesBack = true });
+	player.Fall();
+	player.Run(DownRules::BLEEDOUT_TIME + 1s);
+	player.facts.down = false;
+	player.Run(300ms);
+	CHECK(player.kills == 0);
+	player.facts.down = true;
+	CHECK(player.Frame().watch);
+}
+
+TEST("watching: the friend goes down too, and the group starts again; up in time, and the watching goes on")
+{
+	Player player;
+	player.self.SetRules({ .groupRestart = true, .comesBack = true });
+	player.Fall();
+	player.self.GiveUp();
+	player.Run(20s);
+	player.facts.nobodyLeft = player.facts.startMayCome = true;
+	player.Run(4s);
+	CHECK(!player.Frame().watch);
+	CHECK(player.kills == 0);
+	player.facts.nobodyLeft = false;
+	CHECK(player.Frame().watch);
+	player.facts.nobodyLeft = true;
+	player.Run(4s);
+	REQUIRE(player.self.StartAgain(player.self.downs, false, player.now));
+	CHECK(player.Ends() <= 200ms);
+	CHECK(player.kills == 0);
+}
+
+TEST("watching: every friend gone from the session, and after a moment they come back by themselves")
+{
+	for (const bool moved : { false, true }) {
+		Player player;
+		player.self.SetRules({ .maxRevives = 2, .groupRestart = true, .comesBack = true });
+		player.facts.landed = true;
+		player.Fall();
+		player.Run(DownRules::BLEEDOUT_TIME + 1s);
+		player.facts.enabled = false;
+		player.Run(DownRules::ALONE_WAIT - 1s);
+		CHECK(!player.Frame().comeBack);
+		player.facts.enabled = true;  // the connection is back
+		CHECK(player.Frame().watch);
+		player.facts.enabled = false;
+		player.Run(DownRules::ALONE_WAIT + 200ms);
+		CHECK(player.Frame().comeBack);
+		player.facts.paused = true;
+		CHECK(!player.Frame().comeBack);
+		player.facts.paused = false;
+		CHECK(player.kills == 0);
+		REQUIRE(player.self.ComeBack(moved, player.now));
+		CHECK(!player.self.ComeBack(moved, player.now));
+		CHECK(player.Ends() <= 200ms);
+		CHECK(player.kills == 0);
+		CHECK(player.self.comeBacks == 1);
+		CHECK(player.self.RevivesLeft(player.now) == 2);
+	}
+}
+
 TEST("group down, our own: the host turns the rule off, or on, while we are down: ours ends under the rules it began with")
 {
 	Player off;
@@ -1349,7 +1446,7 @@ TEST("group down server: an offer that comes before the word that they are down 
 	CHECK(again.Started(2) == 2);
 }
 
-TEST("group down server: a friend who loads or is in a menu is waited for till five seconds are left, by the down's own time")
+TEST("group down server: a friend who loads or is in a menu is waited for as long as it takes: nobody dies of the time")
 {
 	const auto waits = [](auto&& a_away, std::uint16_t a_bleedOut) {
 		Session r{ 2, true, a_bleedOut };
@@ -1357,8 +1454,8 @@ TEST("group down server: a friend who loads or is in a menu is waited for till f
 		r.Falls(1, OfferAt(0.0f, 500.0f));
 		r.Pass(std::chrono::seconds{ a_bleedOut } - 7s);
 		CHECK(r.Started(2) == 0);
-		r.Pass(3s);
-		CHECK(r.Told(1).size() == 1);
+		r.Pass(60s);
+		CHECK(r.Told(1).empty());
 		CHECK(r.Told(2).empty());
 	};
 	for (const auto bleedOut : { std::uint16_t{ 20 }, std::uint16_t{ 45 } }) {
@@ -1436,7 +1533,7 @@ TEST("group down server: the rule turned off as they lie there starts nobody, an
 	CHECK(r.Started(2) == 2);
 }
 
-TEST("group down server: a down's time is the one it began with, whatever the host changes meanwhile")
+TEST("group down server: whatever time the host sets meanwhile, one who may yet help is waited for")
 {
 	Session r{ 2 };
 	r.Loads(2, Protocol::LoadingKind::kDoor);
@@ -1445,8 +1542,8 @@ TEST("group down server: a down's time is the one it began with, whatever the ho
 	r.Rule(true, 600);
 	r.Pass(36s);
 	CHECK(r.Started(2) == 0);
-	r.Pass(5s);
-	CHECK(r.Told(1).size() == 1);
+	r.Pass(30s);
+	CHECK(r.Told(1).empty());
 }
 
 TEST("group down server: a start said by a game is no offer")

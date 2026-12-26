@@ -121,6 +121,14 @@ namespace Party
 		XpClaim              unclaimed{ UNCLAIMED_XP_WINDOW };  // XP that came before its kill was seen
 		float                heldXp = 0.0f;  // kill XP waiting for XP_HOLD
 		Clock::time_point    heldSince{};
+		struct FindXp
+		{
+			Protocol::XpGain  gain;
+			Clock::time_point at;
+		};
+		std::vector<FindXp>  findXp;  // a friend's XP for a place, waiting for that place to come (GiveFindXp)
+		float                workXp = 0.0f;  // XP of no kill (locks, terminals, crafting, discoveries), waiting for XP_HOLD
+		Clock::time_point    workSince{};
 		std::uint32_t        xpWithheld = 0;  // kill XP not reported: a quest stage or a discovery came in its window
 		// For `net status` and the rig (the credit above is spent by the next poll, so it says nothing a moment later): what
 		// our kills reported for the friends' shares, and what friends' shares gave us, since the game started.
@@ -920,6 +928,12 @@ namespace Party
 			}
 			if (otherXp >= 1.0f) {
 				QuestRewards::OnOwnXp(otherXp);  // no kill's: a turn-in stage's quest XP is claimed from these (QuestRewards)
+				// A lock's, a terminal's, a workbench's, a talk's or a discovery's: the friends get it too, unless a quest's
+				// stage comes with it (FlushWorkXp).
+				if (workXp <= 0.0f) {
+					workSince = a_now;
+				}
+				workXp += otherXp;
 			}
 			otherXp = 0.0f;
 			if (lastXp && xp > *lastXp) {
@@ -1062,6 +1076,45 @@ namespace Party
 			}
 		}
 
+		// XP of no kill, reported once no quest's stage came in its window: a shared quest gives each player its own XP.
+		void FlushWorkXp(Clock::time_point a_now)
+		{
+			if (workXp <= 0.0f || a_now - workSince < XP_HOLD) {
+				return;
+			}
+			const auto from = workSince - 1s;
+			// A place's goes whatever quest moved meanwhile (the wilds' encounters are quests, and their stages come as one arrives).
+			const bool found = MapShare::LastDiscovery() >= from;
+			const bool stage = QuestSync::LastStageChange() >= from;
+			if (workXp >= 1.0f && stage && !found) {
+				REX::INFO("Party: {:.0f} XP of ours is not reported: it came with a stage of quest {:08X}, which gives each player their own", workXp, QuestSync::LastStageChangeQuest());
+			} else if (workXp >= 1.0f) {
+				outgoing.push_back(Protocol::Encode(Protocol::XpGain{ 0, (std::min)(workXp, Protocol::MAX_XP_SHARE) },
+					found ? Protocol::MessageType::kReportFindXp : Protocol::MessageType::kReportWorkXp));
+				REX::INFO("Party: {:.0f} XP of ours for {} is reported for the friends", workXp, found ? "a place discovered" : "no kill and no shared quest");
+			}
+			workXp = 0.0f;
+		}
+
+		// XP a friend got for a place: ours too once that place is new on our map by them (MapShare), and only then: one we had
+		// found ourselves has paid already. Waits for the place, which a loading screen can hold back.
+		void GiveFindXp(Clock::time_point a_now)
+		{
+			constexpr auto WAIT = 45s;
+			std::erase_if(findXp, [&](const auto& a_wait) {
+				if (MapShare::TakeNewFrom(a_wait.gain.playerId)) {
+					REX::INFO("Party: {:.0f} XP for a place player {} discovered, new to us too", a_wait.gain.xp, a_wait.gain.playerId);
+					ApplyXp(a_wait.gain);
+					return true;
+				}
+				if (a_now - a_wait.at < WAIT) {
+					return false;
+				}
+				REX::INFO("Party: player {}'s discovery XP {:.0f} not given: we had that place already", a_wait.gain.playerId, a_wait.gain.xp);
+				return true;
+			});
+		}
+
 		// Reports XP we got for kills, so the others get their share.
 		void TrackXp(Clock::time_point a_now)
 		{
@@ -1077,6 +1130,8 @@ namespace Party
 				TrackXpByTiming(player, *info, a_now);
 			}
 			FlushHeldXp(player, a_now);
+			FlushWorkXp(a_now);
+			GiveFindXp(a_now);
 		}
 
 		RE::bhkCharacterController* Controller(RE::Actor* a_actor)
@@ -1400,7 +1455,7 @@ namespace Party
 		const float share = a_gain.xp * Config::Get().xpShare * catchUp.share;
 		if (!player || player->IsDead(false) || share < 1.0f || !WorldSync::InWorld() || Story::InOpening()) {
 			if (++xpSharesSkipped <= XP_LOGGED) {
-				REX::INFO("Party: player {}'s kill XP {:.0f} gives us no share: {}", a_gain.playerId, a_gain.xp,
+				REX::INFO("Party: player {}'s XP {:.0f} gives us no share: {}", a_gain.playerId, a_gain.xp,
 					!player                ? "no player"
 					: player->IsDead(false) ? "our player is dead"
 					: share < 1.0f          ? std::format("our share {:.2f} (x{:.2f} the ini's, x{:.2f} catch-up) is under 1", share, Config::Get().xpShare, catchUp.share)
@@ -1413,12 +1468,19 @@ namespace Party
 		xpCredit += static_cast<float>(amount);
 		xpShared += static_cast<float>(amount);
 		if (++xpShares <= XP_LOGGED) {
-			REX::INFO("Party: +{} XP, our share of player {}'s kill XP {:.0f}{}", amount, a_gain.playerId, a_gain.xp, xpShares == XP_LOGGED ? " (no more such lines; xpShared counts them)" : "");
+			REX::INFO("Party: +{} XP, our share of player {}'s XP {:.0f}{}", amount, a_gain.playerId, a_gain.xp, xpShares == XP_LOGGED ? " (no more such lines; xpShared counts them)" : "");
 		}
 		if (xpNotice < 1.0f) {
 			xpNoticeAt = Clock::now() + XP_NOTICE_DELAY;
 		}
 		xpNotice += static_cast<float>(amount);
+	}
+
+	void ApplyFindXp(const Protocol::XpGain& a_gain)
+	{
+		if (findXp.size() < 32) {
+			findXp.push_back({ a_gain, Clock::now() });
+		}
 	}
 
 	void GiveQuestXp(std::uint32_t a_xp)
@@ -1849,6 +1911,8 @@ namespace Party
 		otherXp = 0.0f;
 		unclaimed.Reset();
 		heldXp = 0.0f;
+		workXp = 0.0f;
+		findXp.clear();
 		killWindowEnd = {};
 		ownWear.Forget();
 		landing.Cancel();  // the teleport was in the game left behind: no autosave of the one just loaded

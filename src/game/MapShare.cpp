@@ -36,6 +36,7 @@ namespace MapShare
 		std::uint32_t                                    reported = 0;
 		std::uint32_t                                    applied = 0;
 		Clock::time_point                                lastDiscovery{};
+		std::unordered_map<std::uint32_t, Clock::time_point> newFrom;  // a friend's discovery put a place on our map we hadn't: its XP is ours too (TakeNewFrom)
 
 		const MapMarkerLayout::Mirror* MarkerData(std::uint32_t a_id)
 		{
@@ -124,6 +125,9 @@ namespace MapShare
 				++applied;
 				if ((want & CAN_TRAVEL) && !(*flags & CAN_TRAVEL)) {
 					discovered.push_back(NameOf(marker.refId));
+					if (a_found.playerId != 0) {
+						newFrom[a_found.playerId] = Clock::now();
+					}
 				}
 			}
 			if (a_found.playerId == 0 || discovered.empty()) {
@@ -182,6 +186,18 @@ namespace MapShare
 		ApplyNow(a_found);
 	}
 
+	bool TakeNewFrom(std::uint32_t a_player)
+	{
+		constexpr auto LASTS = 60s;  // their XP comes some seconds after the place
+		const auto it = newFrom.find(a_player);
+		if (it == newFrom.end()) {
+			return false;
+		}
+		const bool fresh = Clock::now() - it->second < LASTS;
+		newFrom.erase(it);
+		return fresh;
+	}
+
 	Clock::time_point LastDiscovery()
 	{
 		return lastDiscovery;
@@ -198,6 +214,7 @@ namespace MapShare
 	{
 		waiting.clear();
 		outgoing.clear();
+		newFrom.clear();
 	}
 
 	std::string Describe()

@@ -152,7 +152,7 @@ TEST("session rules: the host's keys each set their rule, within the limits")
 	CHECK(HostRules::Describe(rules).find("catchUpXp=25%") != std::string::npos);
 	CHECK(HostRules::Describe(rules).find("groupDifficulty=50%") != std::string::npos);
 	// The defaults: catch-up on, modestly; group difficulty off.
-	CHECK(HostRules::FromSettings(Config::Settings{}).catchUpXp == 10);
+	CHECK(HostRules::FromSettings(Config::Settings{}).catchUpXp == 0);  // everyone gets the same XP
 	CHECK(HostRules::FromSettings(Config::Settings{}).groupDifficulty == 0);
 	CHECK(HostRules::FromSettings(Config::Settings{}).containerGifts);  // on by default since 0.30.0
 	CHECK(rules.bleedOutSeconds == 120);

@@ -1,7 +1,10 @@
 #pragma once
 
+#include "game/PadChords.h"
+
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace RE
 {
@@ -18,11 +21,15 @@ namespace RE
 // mouse and keys meant for another window). While the pad is plugged in, GateFrame keeps polling on for the pad alone:
 // the game's keyboard and mouse devices skip their polls until the window is in front again.
 //
-// Dev channel only (bDevChannel): without it nothing is hooked and no pad is ever plugged in.
+// The virtual pad is the dev channel's only (bDevChannel): without it no pad is ever plugged in. The hooks are everyone's,
+// for the co-op actions on a controller (PadChords.h, bControllerShortcuts).
 namespace VirtualPad
 {
-	// At plugin load: hooks the game's XInput imports (dev channel only).
+	// At plugin load: hooks the game's XInput imports.
 	void Install();
+
+	// Each frame on the main thread: whether the co-op actions count now, and those pressed since the last call.
+	[[nodiscard]] std::vector<PadChords::Action> TakeChords(bool a_on);
 
 	// pad ... (PadPlan::USAGE), on the main thread.
 	std::string Command(std::string_view a_args);

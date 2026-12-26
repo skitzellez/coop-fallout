@@ -1812,11 +1812,15 @@ namespace Sim
 		case MT::kPlacing:
 			unless(Protocol::DecodePlacing(a_data).has_value());
 			break;
+		case MT::kFindXp:
 		case MT::kPartyXp:
 			unless(Protocol::DecodeXpGain(a_data).has_value());
 			break;
 		case MT::kLineSpoken:
 			unless(Protocol::DecodeLine(a_data).has_value());
+			break;
+		case MT::kQuestBegun:
+			unless(Protocol::DecodeQuestDone(a_data).has_value());
 			break;
 		case MT::kQuestDone:
 			if (const auto msg = Protocol::DecodeQuestDone(a_data)) {
@@ -1877,6 +1881,9 @@ namespace Sim
 			break;
 		case MT::kTogether:  // a high five, a hug or holding hands, asked, begun or over
 			unless(Protocol::DecodeTogether(a_data).has_value());
+			break;
+		case MT::kStimpak:  // a friend used a Stimpak on us
+			unless(Protocol::DecodeRevive(a_data).has_value());
 			break;
 		case MT::kChat:  // a line another player wrote
 			unless(Protocol::DecodeChat(a_data).has_value());

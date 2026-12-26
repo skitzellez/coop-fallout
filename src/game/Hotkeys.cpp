@@ -8,7 +8,10 @@
 #include "game/OpenMenus.h"
 #include "game/PingKey.h"
 #include "game/UiPages.h"
+#include "game/VirtualPad.h"
+#include "local/LocalCoop.h"
 #include "net/ModDiff.h"
+#include "net/Session.h"
 
 // user32/kernel32 (windows.h clashes with CommonLibF4's names).
 extern "C" {
@@ -263,6 +266,16 @@ namespace Hotkeys
 			actions.push_back(Action::kTeleportGo);
 		}
 		teleport.physical = teleportPhysical;
+		// On a controller. In split-screen each copy has its own, whichever window is in front.
+		{
+			const auto status = Session::GetStatus();
+			const bool play = status.inWorld && status.link == Session::Status::Link::kJoined && !MenuOpen() && (LocalCoop::Player() > 0 || VirtualPad::Plugged() || GameHasFocus());
+			for (const auto chord : VirtualPad::TakeChords(play)) {
+				constexpr Action DOES[] = { Action::kMenu, Action::kPing, Action::kTogetherList, Action::kTeleportPick, Action::kTeleportGo };
+				actions.push_back(DOES[std::to_underlying(chord)]);
+				REX::INFO("Hotkeys: controller, action {}", std::to_underlying(chord));
+			}
+		}
 		if (std::scoped_lock l{ askedLock }; !asked.empty() && !MenuOpen()) {
 			actions.insert(actions.end(), asked.begin(), asked.end());
 			asked.clear();

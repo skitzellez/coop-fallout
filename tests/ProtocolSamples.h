@@ -331,7 +331,7 @@ namespace ProtocolSamples
 		for (const auto type : { MT::kHeartbeat, MT::kHeartbeatAck }) {
 			s.push_back({ "Heartbeat", Encode(Heartbeat{ 0xDEADBEEF }, type), D(DecodeHeartbeat) });
 		}
-		for (const auto type : { MT::kReportXp, MT::kPartyXp }) {
+		for (const auto type : { MT::kReportXp, MT::kPartyXp, MT::kReportWorkXp, MT::kReportFindXp, MT::kFindXp }) {
 			s.push_back({ "XpGain", Encode(XpGain{ 2, 37.5f }, type), D(DecodeXpGain) });
 		}
 		for (const auto type : { MT::kReportMarkers, MT::kMarkersFound }) {
@@ -344,10 +344,10 @@ namespace ProtocolSamples
 		s.push_back({ "ReportAsked", Encode(ReportAsked{ 4, 2, true }), D(DecodeReportAsked) });
 		s.push_back({ "ReportAnswer", Encode(ReportAnswer{ 4, 2, ReportWord::kYes, 70000 }), D(DecodeReportAnswer) });
 		s.push_back({ "ReportPiece", Encode(ReportPiece{ 4, 2, 8192, { 'l', 'o', 'g', '\n' } }), D(DecodeReportPiece) });
-		for (const auto type : { MT::kRevive, MT::kRevived }) {
+		for (const auto type : { MT::kRevive, MT::kRevived, MT::kReportStimpak, MT::kStimpak }) {
 			s.push_back({ "Revive", Encode(Revive{ 5 }, type), D(DecodeRevive) });
 		}
-		for (const auto type : { MT::kReportQuestDone, MT::kQuestDone }) {
+		for (const auto type : { MT::kReportQuestDone, MT::kQuestDone, MT::kReportQuestBegun, MT::kQuestBegun }) {
 			s.push_back({ "QuestDone", Encode(QuestDone{ 5, 0x0001ED86 }, type), D(DecodeQuestDone) });
 		}
 		for (const auto type : { MT::kReportQuestStage, MT::kQuestStage }) {
@@ -650,6 +650,9 @@ namespace ProtocolSamples
 		case MT::kReportXp:
 		case MT::kHeartbeat:
 		case MT::kReportQuestDone:
+		case MT::kReportQuestBegun:
+		case MT::kReportWorkXp:
+		case MT::kReportFindXp:
 		case MT::kRevive:
 		case MT::kVoice:
 		case MT::kReportMarkers:
@@ -738,8 +741,10 @@ namespace ProtocolSamples
 		case MT::kPingWordOf:
 		case MT::kPlacing:
 		case MT::kPartyXp:
+		case MT::kFindXp:
 		case MT::kHeartbeatAck:
 		case MT::kQuestDone:
+		case MT::kQuestBegun:
 		case MT::kRevived:
 		case MT::kVoiceRelay:
 		case MT::kMarkersFound:
@@ -772,6 +777,8 @@ namespace ProtocolSamples
 		case MT::kReportTogether:
 		case MT::kTogether:
 		case MT::kGroupDown:
+		case MT::kReportStimpak:
+		case MT::kStimpak:
 		case MT::kReportChat:
 		case MT::kChat:
 		case MT::kHostInfo:

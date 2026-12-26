@@ -21,6 +21,10 @@ namespace Party
 	void ApplyPingWord(const Protocol::PingWord& a_word);
 	void ApplyXp(const Protocol::XpGain& a_gain);
 
+	// A place a friend discovered: its XP, unless our own game discovered a place just now too (both walked in together, and
+	// each game gave its own).
+	void ApplyFindXp(const Protocol::XpGain& a_gain);
+
 	// A shared quest reward's XP (QuestRewards): given as the game gives quest XP, never taken for a kill of ours (not reported, not
 	// topped up by catch-up XP: CatchUpXp is for kills).
 	void GiveQuestXp(std::uint32_t a_xp);

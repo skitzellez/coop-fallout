@@ -72,6 +72,9 @@ namespace QuestSync
 	// Another player completed a quest: tell the player who did it.
 	void ApplyDone(const Protocol::QuestDone& a_done);
 
+	// Another player accepted a quest, shared or their own: tell the player, wherever they are.
+	void ApplyBegun(const Protocol::QuestDone& a_begun);
+
 	// Looks for stages done here (twice a second) and, during a session, sets the next waiting stages
 	// from other players. a_hosting: this game runs the session's server (its story is the session's start).
 	void Frame(bool a_inSession, bool a_hosting);
