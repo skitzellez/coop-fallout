@@ -1,11 +1,12 @@
 #pragma once
 
+#include "BugReport.h"
 #include "Protocol.h"
 #include "ReportShare.h"
 
 // Friends' logs in one bug report: the menu's button asks the others in the session for theirs, each is asked in their own
 // game, and the report of each who says yes comes through the server and lands beside ours (ReportShare.h has the rules,
-// BugReport.h writes the files, common/ReportBook.h is the server's side). Never without that player's own yes, each time.
+// BugReport.h writes the files, common/ReportBook.h is the server's side). Never without that player's own yes: each time, or once and for all in their own settings (bAutoSendReport, off by default).
 // Main thread only.
 namespace FriendReports
 {
@@ -14,7 +15,7 @@ namespace FriendReports
 	{
 		std::string file;
 	};
-	Asked Ask(std::uint32_t a_own);
+	Asked Ask(std::uint32_t a_own, BugReport::Why a_why = BugReport::Why::kAsked);
 
 	// How our own ask goes, for the menu.
 	[[nodiscard]] const ReportShare::Asker& Ours();

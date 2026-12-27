@@ -32,7 +32,7 @@ namespace ReportBundle
 {
 	constexpr std::string_view FILE_PREFIX = "F4Multiplayer-report-";
 	constexpr std::string_view SUFFIX = ".txt";
-	constexpr std::size_t      KEEP_FILES = 3;
+	constexpr std::size_t      KEEP_FILES = 10;
 	constexpr std::uintmax_t   PART_MAX = 3 * 1024 * 1024;  // per file: GitHub takes 25 MB, and five such parts fit
 	constexpr std::uintmax_t   PART_HEAD = 512 * 1024;      // of a longer file, its start (the launch's set-up), then its end
 

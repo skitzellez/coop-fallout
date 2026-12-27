@@ -103,6 +103,7 @@
 #include "game/ResourceMirror.h"
 #include "game/SavedCopies.h"
 #include "game/Snow.h"
+#include "game/TroubleMark.h"
 #include "game/WorkshopSync.h"
 #include "game/WorldClock.h"
 #include "game/QuestSync.h"
@@ -1014,6 +1015,7 @@ namespace
 			InertShots::Frame();  // inert shots that are stale or in a cell no longer attached are ended
 			PERF_SCOPE("Menu");
 			UiPages::Frame();  // after Session: a button's action sees this frame's connection state
+			TroubleMark::Frame();
 			BugReport::Frame();  // once, after start-up: an earlier launch's crash or hang that has no bug report yet
 		}
 		return FrameWatch::Outcome::kWorked;

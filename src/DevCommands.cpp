@@ -105,6 +105,7 @@
 #include "game/StateBuffer.h"
 #include "game/DeathDrops.h"
 #include "game/Traps.h"
+#include "game/TroubleMark.h"
 #include "game/VatsTargets.h"
 #include "game/QuestClassifierGame.h"
 #include "game/QuestStageLayout.h"
@@ -6482,6 +6483,19 @@ namespace DevCommands
 			return result.written ? "report=" + result.shown : "error: " + result.error;
 		}
 
+		// mark [status]: the player's "something is wrong here" key (TroubleMark.h), and what it and the troubles seen by themselves came to.
+		std::string MarkCommand(std::string_view a_args)
+		{
+			if (a_args.starts_with("around ")) {
+				const auto id = ParseHex(a_args.substr(7));
+				return id ? TroubleMark::Around(*id) : "error: usage: mark around <actorHex>";
+			}
+			if (a_args != "status") {
+				TroubleMark::Press();
+			}
+			return TroubleMark::Describe();
+		}
+
 		// crashtest <read|write|cpp|stack|abort|terminate> [thread]: crashes the game on purpose, for the crash report's rig test (CrashReport.h).
 		// On the main thread (this handler runs there; the channel then times out waiting for it), or with `thread` on a
 		// plain thread made for it. cpp always takes a thread of its own: the channel's and the frame's guards would catch a
@@ -6617,6 +6631,7 @@ namespace DevCommands
 
 		constexpr std::array COMMANDS{
 			Entry{ "status", Status },
+			Entry{ "mark", MarkCommand },
 			Entry{ "talkhud", TalkHudState },
 			Entry{ "healthhud", HealthHudState },
 			Entry{ "stimpak", StimpakCommand },

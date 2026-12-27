@@ -327,17 +327,17 @@ TEST("report bundle: a friend's file is named by our stamp and their number, scr
 	CHECK(ReportBundle::FilesToRemove(names).empty());
 	CHECK(ReportBundle::Newest(names, ReportBundle::FILE_PREFIX) == names[0]);
 
-	for (int minute = 1; minute <= 3; ++minute) {
+	for (int minute = 1; minute <= 10; ++minute) {
 		CHECK(folder.Has("F4Multiplayer-report-2026-12-24_10-00-00-player2.txt"));
-		REQUIRE(ReportBundle::Write(folder.path, "F4Multiplayer.log", std::format("2026-12-24_10-0{}-00", minute), facts, Names()).error.empty());
+		REQUIRE(ReportBundle::Write(folder.path, "F4Multiplayer.log", std::format("2026-12-24_10-{:02}-00", minute), facts, Names()).error.empty());
 	}
 	CHECK(!folder.Has("F4Multiplayer-report-2026-12-24_10-00-00.txt"));
 	CHECK(!folder.Has("F4Multiplayer-report-2026-12-24_10-00-00-player2.txt"));
 }
 
-TEST("report bundle: of what was sent to friends the newest three copies stay, and files that aren't ours are left alone")
+TEST("report bundle: of what was sent to friends the newest ten copies stay, and files that aren't ours are left alone")
 {
-	const std::vector<std::string> names{
+	std::vector<std::string> names{
 		"F4Multiplayer-report-2026-12-24_10-00-01-sent.txt",
 		"F4Multiplayer-report-2026-12-24_10-00-02-sent.txt",
 		"F4Multiplayer-report-2026-12-24_10-00-03-sent.txt",
@@ -348,6 +348,9 @@ TEST("report bundle: of what was sent to friends the newest three copies stay, a
 		"F4Multiplayer-report-2026-12-24_10-00-06 (copy).txt",
 		"F4Multiplayer-report-mine.txt",
 	};
+	for (int i = 10; i < 17; ++i) {
+		names.push_back(std::format("F4Multiplayer-report-2026-12-24_11-00-{}-sent.txt", i));
+	}
 	auto gone = ReportBundle::FilesToRemove(names);
 	std::ranges::sort(gone);
 	CHECK((gone == std::vector<std::string>{ names[0], names[4] }));

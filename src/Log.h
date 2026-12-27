@@ -5,7 +5,7 @@
 // (see Redact.h: players attach this file to public bug reports).
 namespace Log
 {
-	// Before F4SE::Init: the previous logs move up to F4Multiplayer.1.log to .3.log. Returns why the
+	// Before F4SE::Init: the previous logs move up to F4Multiplayer.1.log to .9.log. Returns why the
 	// previous log could not be kept (logged once the log is open), or no error.
 	std::error_code RotateBeforeInit(std::string_view a_saveFolder);
 

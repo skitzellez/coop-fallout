@@ -297,6 +297,9 @@ namespace WorkshopSync
 	// its linked references, power links and wire (spline) data, and which extra data it carries.
 	[[nodiscard]] std::string DescribeRef(RE::TESObjectREFR* a_ref);
 
+	// Every settlement workbench the game knows, loaded or not, a friend's settlement's too. Main thread.
+	[[nodiscard]] std::vector<std::uint32_t> KnownBenches();
+
 	// Dev: the workbenches the walk found (or this one), with whether the player stands in each one's
 	// build area; for any other reference, what the walk makes of it.
 	[[nodiscard]] std::string DescribeBenches(RE::TESObjectREFR* a_ref = nullptr);

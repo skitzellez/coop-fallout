@@ -54,6 +54,7 @@ KEYS
 F1  Multiplayer menu (host, join, settings)
 F6  Player list: where everyone is, their health and level
 F7  Hold: teleport to a friend who is down
+F11 Something looks wrong? Press it: both games note the moment and take a picture for a bug report
 Y   Text chat
 H   Hug, high five, hold hands and gestures
 E   On a friend: trade

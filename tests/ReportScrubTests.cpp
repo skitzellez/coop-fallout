@@ -398,13 +398,13 @@ TEST("report bundle: a file too long keeps its start and its end, cut at lines, 
 	CHECK(!ReportBundle::Read(folder.path / "missing.log"));
 }
 
-TEST("report bundle: the report is one scrubbed text file, written whole, and only the newest three are kept")
+TEST("report bundle: the report is one scrubbed text file, written whole, and only the newest ten are kept")
 {
 	TempFolder folder;
 	folder.Put("F4Multiplayer.log", "F4Multiplayer 0.24.0\r\n[info] Bob joined as player 2 from 198.51.100.7\r\n[info] Log: C:\\Users\\Wanda\\Documents\\My Games\\Fallout4\\F4SE\\F4Multiplayer.log\r\n");
 	folder.Put("F4Multiplayer-hang-2026-11-28_10-00-00.txt", "Hang: the game froze; Steam: ready as Alice (76561190000000000)\n");
 	folder.Put("F4Multiplayer-hang-2026-11-28_10-00-00.dmp", "MDMP Bob");
-	for (const auto* old : { "2026-11-01_10-00-00", "2026-11-02_10-00-00", "2026-11-03_10-00-00", "2026-11-04_10-00-00" }) {
+	for (const auto* old : { "2026-10-01_10-00-00", "2026-10-02_10-00-00", "2026-10-03_10-00-00", "2026-10-04_10-00-00", "2026-10-05_10-00-00", "2026-10-06_10-00-00", "2026-10-07_10-00-00", "2026-11-01_10-00-00", "2026-11-02_10-00-00", "2026-11-03_10-00-00", "2026-11-04_10-00-00" }) {
 		folder.Put(std::format("F4Multiplayer-report-{}.txt", old), "old");
 	}
 	folder.Put("F4Multiplayer-report-2026-11-05_10-00-00.txt.tmp", "half");
@@ -432,7 +432,7 @@ TEST("report bundle: the report is one scrubbed text file, written whole, and on
 	}
 
 	const auto names = folder.Names();
-	CHECK(std::ranges::count_if(names, [](const std::string& a_name) { return a_name.starts_with("F4Multiplayer-report-"); }) == 3);
+	CHECK(std::ranges::count_if(names, [](const std::string& a_name) { return a_name.starts_with("F4Multiplayer-report-"); }) == 10);
 	CHECK(std::ranges::find(names, "F4Multiplayer-report-2026-11-29_10-15-00.txt") != names.end());
 	CHECK(std::ranges::find(names, "F4Multiplayer-report-2026-11-04_10-00-00.txt") != names.end());
 	CHECK(std::ranges::find(names, "F4Multiplayer-report-2026-11-03_10-00-00.txt") != names.end());

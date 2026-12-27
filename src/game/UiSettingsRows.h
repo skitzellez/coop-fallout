@@ -160,7 +160,7 @@ namespace UiSettingsRows
 	}
 
 	// clang-format off
-	inline constexpr std::array<Row, 74> ROWS{ {
+	inline constexpr std::array<Row, 75> ROWS{ {
 		// --- Settings: the player's own ---
 		{ "menu.friend_faces", "menu.friend_faces_what", "bFriendFaces", Page::kSeeing, Applies::kNextSession, ON_OFF },
 		{ "menu.grenade_in_hand", "menu.grenade_in_hand_what", "bGrenadeInHand", Page::kSeeing, Applies::kNow, ON_OFF },
@@ -207,6 +207,7 @@ namespace UiSettingsRows
 		{ "menu.give_up_town", "menu.give_up_town_what", "sGiveUpTown", Page::kGame, Applies::kNow, GIVE_UP_TOWN },
 		{ "menu.fast_loading", "menu.fast_loading_what", "bFastLoading", Page::kGame, Applies::kNow, ON_OFF },
 		{ "menu.run_in_background", "menu.run_in_background_what", "bRunInBackground", Page::kGame, Applies::kNow, ON_OFF },
+		{ "menu.auto_send_report", "menu.auto_send_report_what", "bAutoSendReport", Page::kGame, Applies::kNow, ON_OFF },
 		{ "menu.force_relay", "menu.force_relay_what", "bForceSteamRelay", Page::kGame, Applies::kNextSession, ON_OFF },
 		{ "menu.player_name", "menu.player_name_what", "sPlayerName", Page::kGame, Applies::kNow, PLAYER_NAME, nullptr, 1,
 			[](const Config::Settings& a_s) { return a_s.playerName; } },
@@ -282,12 +283,13 @@ namespace UiSettingsRows
 		const char*                        key;
 		const char*                        what = nullptr;  // the key of what it says while chosen, if anything
 	};
-	inline constexpr std::array<Keybind, 11> KEYBINDS{ {
+	inline constexpr std::array<Keybind, 12> KEYBINDS{ {
 		{ "menu.kb_menu", &Config::Settings::keyMenu, "iKeyMenu" },
 		{ "menu.kb_list", &Config::Settings::keyPlayerList, "iKeyPlayerList" },
 		{ "menu.kb_teleport", &Config::Settings::keyTeleport, "iKeyTeleport" },
 		{ "menu.kb_ping", &Config::Settings::keyPing, "iKeyPing", "menu.kb_ping_what" },
 		{ "menu.kb_where", &Config::Settings::keyWhere, "iKeyWhere" },
+		{ "menu.kb_mark", &Config::Settings::keyMark, "iKeyMark", "menu.kb_mark_what" },
 		{ "menu.kb_chat", &Config::Settings::keyChat, "iKeyChat", "menu.kb_chat_what" },
 		{ "menu.kb_together", &Config::Settings::keyTogether, "iKeyTogether", "menu.kb_together_what" },
 		{ "menu.kb_point", &Config::Settings::keyEmotePoint, "iKeyEmotePoint" },

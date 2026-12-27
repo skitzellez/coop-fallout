@@ -382,6 +382,10 @@ namespace Config
 				detail::ParseInt(value, a_settings.keyPing, 16);
 			} else if (key == "iKeyWhere") {
 				detail::ParseInt(value, a_settings.keyWhere, 16);
+			} else if (key == "iKeyMark") {
+				detail::ParseInt(value, a_settings.keyMark, 16);
+			} else if (key == "bAutoSendReport") {
+				a_settings.autoSendReport = detail::ParseBool(value);
 			} else if (key == "iKeyEmotePoint") {
 				detail::ParseInt(value, a_settings.keyEmotePoint, 16);
 			} else if (key == "iKeyEmoteCheer") {

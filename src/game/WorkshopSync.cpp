@@ -1,3 +1,4 @@
+#include "game/TroubleRules.h"
 #include "game/WorkshopSync.h"
 #include "BuildRules.h"
 #include "game/ConsoleQueue.h"
@@ -1030,9 +1031,18 @@ namespace WorkshopSync
 			}
 		}
 
+		// Only our save holds what we build in our world; alone, the game's own saves are the player's to make.
+		void SaveOurBuilding()
+		{
+			if (NpcSync::LocalPlayer() != 0) {
+				AutoSave::AfterWeBuilt();
+			}
+		}
+
 		void OnPlaced(RE::TESObjectREFR* a_item, RE::TESObjectREFR* a_bench)
 		{
 			LogEvent("placed", a_item, a_bench);
+			SaveOurBuilding();
 			if (a_item && !GrabHolds(a_item->GetFormID())) {
 				PlacedNoCopy(*a_item);  // (the drop of a copy our player holds is a placed event too)
 				PlacedAnew(*a_item);
@@ -1049,6 +1059,7 @@ namespace WorkshopSync
 		void OnMoved(RE::TESObjectREFR* a_item, RE::TESObjectREFR* a_bench)
 		{
 			LogEvent("moved", a_item, a_bench);
+			SaveOurBuilding();
 			if (a_item && IsPendingPiece(a_item->GetFormID())) {
 				return;  // asked of the host where it was placed: the host's piece is where it stands
 			}
@@ -10167,6 +10178,18 @@ namespace WorkshopSync
 			return out;
 		}
 
+		TroubleRules::Settlements figuresSaid;  // the settlements' numbers as the log last had them (numbersLock)
+
+		// a_figures' changes, a line each: a report then shows when power, water or beds were lost, in every game of the session.
+		void LogFigures(std::span<const Protocol::BenchFigures> a_figures, std::string_view a_whose)
+		{
+			for (const auto& one : a_figures) {
+				if (const auto what = figuresSaid.Look(one.bench, { one.power, one.powerUsed, one.food, one.water, one.defense, one.beds, one.population }, Clock::now()); !what.empty()) {
+					REX::INFO("WorkshopSync: {} settlement {:08X}: {}", a_whose, one.bench, what);
+				}
+			}
+		}
+
 		void NumbersFrame(Clock::time_point a_now, bool a_host)
 		{
 			if (a_host) {
@@ -10185,7 +10208,11 @@ namespace WorkshopSync
 				}
 				numbersServed = true;
 				const auto owned = OwnedFigures();
-				bool       full = false;
+				{
+					std::scoped_lock n{ numbersLock };
+					LogFigures(owned, "our");
+				}
+				bool full = false;
 				for (const auto& word : numbersReporter.Update(owned)) {
 					if (!full) {
 						std::scoped_lock l{ outLock };
@@ -10291,6 +10318,7 @@ namespace WorkshopSync
 			std::scoped_lock n{ numbersLock };
 			changed = numbersHeard.Take(a_numbers);
 			held = numbersHeard.Benches();
+			LogFigures(a_numbers.benches, "the host's");
 		}
 		if (changed) {
 			++numbersTaken;
@@ -15879,6 +15907,15 @@ namespace WorkshopSync
 		for (auto node = *reinterpret_cast<const std::uint8_t* const*>(reinterpret_cast<const std::uint8_t*>(extra) + 0x8); node && nodes < 64; ++nodes) {
 			out += std::format("{}{:02X}", nodes ? "," : "", node[0x12]);
 			node = *reinterpret_cast<const std::uint8_t* const*>(node + 0x8);
+		}
+		return out;
+	}
+
+	std::vector<std::uint32_t> KnownBenches()
+	{
+		std::vector<std::uint32_t> out;
+		for (const auto& bench : AllBenches()) {
+			out.push_back(bench->GetFormID());
 		}
 		return out;
 	}

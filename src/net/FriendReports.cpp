@@ -6,6 +6,7 @@
 #include "Text.h"
 #include "game/Hud.h"
 #include "game/RemotePlayers.h"
+#include "game/TroubleMark.h"
 #include "game/UiKeyNames.h"
 
 #include <mutex>
@@ -44,14 +45,14 @@ namespace FriendReports
 		}
 	}
 
-	Asked Ask(std::uint32_t a_own)
+	Asked Ask(std::uint32_t a_own, BugReport::Why a_why)
 	{
 		if (const auto now = asker.Now(); now == ReportShare::Asker::State::kAsking || now == ReportShare::Asker::State::kOpen) {
 			return { ourFile };
 		}
 		// Ours is written before the server gives the mark its number, so this line is the moment in our own report.
 		REX::INFO("Bug report mark: ours; the others' logs say \"asked by player {}\"", a_own);
-		const auto result = BugReport::Write(BugReport::Why::kAsked);
+		const auto result = BugReport::Write(a_why);
 		if (!result.written) {
 			return {};
 		}
@@ -113,7 +114,16 @@ namespace FriendReports
 	{
 		REX::INFO("Bug report mark {}, asked by player {}", a_msg.ask, a_msg.playerId);
 		asker.OnAsked(a_msg, a_own);
+		if (a_msg.playerId != a_own) {
+			TroubleMark::Snapshot(std::format("player {}'s, number {}", a_msg.playerId, a_msg.ask));  // before ours is written, so it is in it
+		}
 		if (sender.OnAsked(a_msg, a_own)) {
+			// Said once and for all in the settings (bAutoSendReport, off until the player turns it on).
+			if (std::string file; Config::Get().autoSendReport && sender.Asked() && Yes(sender.Asked()->serial, file) == Sent::kSending) {
+				REX::INFO("Bug report: sent without asking (bAutoSendReport)");
+				Hud::Notify(Text::Format("report.auto_sent", { { "player", NameNow(a_msg.playerId) } }));
+				return;
+			}
 			Hud::Notify(Text::Format("report.asks", { { "player", NameNow(a_msg.playerId) }, { "key", UiKeyNames::Display(Config::Get().keyMenu) } }));
 		}
 	}

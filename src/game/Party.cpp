@@ -42,6 +42,7 @@
 #include "game/StandInSeat.h"
 #include "game/Story.h"
 #include "game/Together.h"
+#include "game/TroubleMark.h"
 #include "game/WorldSync.h"
 #include "game/XpClaim.h"
 #include "Text.h"
@@ -1233,6 +1234,10 @@ namespace Party
 					UiPages::OpenFromKey();
 					continue;
 				}
+				if (action == Hotkeys::Action::kMark) {
+					TroubleMark::Press();
+					continue;
+				}
 				if (localId == 0) {
 					Hud::Notify(Text::Get("party.not_in_session"));
 					continue;
@@ -1279,6 +1284,7 @@ namespace Party
 					Emote(action == Hotkeys::Action::kEmotePoint ? Protocol::ShotAction::kPoint : action == Hotkeys::Action::kEmoteCheer ? Protocol::ShotAction::kCheer : Protocol::ShotAction::kClap);
 					break;
 				case Hotkeys::Action::kMenu:
+				case Hotkeys::Action::kMark:
 					break;  // handled above
 				}
 			}

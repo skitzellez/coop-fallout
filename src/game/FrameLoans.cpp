@@ -1822,7 +1822,9 @@ namespace FrameLoans
 			return;
 		}
 		const auto local = a_target->GetFormID();
-		if (Spawns::CopyIdOf(local) == 0 || Spawns::FrameCopyOwnerOf(local) == 0) {
+		// An NPC a friend's game made is a copy of one of their spawns too: talked to or looted, it was taken for a frame, and a
+		// refused loan was tried each frame for a second.
+		if (a_target->IsActor() || Spawns::CopyIdOf(local) == 0 || Spawns::FrameCopyOwnerOf(local) == 0) {
 			return;  // not a copy of a friend's frame
 		}
 		std::scoped_lock l{ activateLock };

@@ -67,7 +67,7 @@ namespace AutoSaveRules
 		case Why::kDown:
 			return "the mod's autosave on going down";
 		case Why::kBuilt:
-			return "the mod's autosave after a friend built";
+			return "the mod's autosave after building";
 		default:
 			return "the player's or the game's";
 		}
@@ -188,12 +188,32 @@ namespace AutoSaveRules
 	// every ten minutes at best, and a host's game that crashed (2026-12-26) went back past 22 pieces a friend had put up
 	// since: gone for both. So an autosave follows a friend's building: once they have paused for QUIET, or at the latest
 	// LONGEST after the first piece no save holds, and never within GAP of the last save of any kind.
+	// What our player builds goes the same way (18 pieces of the host's own went with that crash, the last save 12 minutes
+	// old), but only once they are out of workshop mode: the piece they hold there is a reference of the world, and a save
+	// would keep it where it floats.
 	class Built
 	{
 	public:
 		static constexpr auto QUIET = 10s;
 		static constexpr auto LONGEST = 60s;
 		static constexpr auto GAP = 120s;
+		static constexpr auto SETTLE = 1s;  // of our own piece, before it counts
+
+		// Our player's own piece.
+		void NoteOurs(Clock::time_point a_now)
+		{
+			ours = true;
+			oursAt = a_now;
+		}
+
+		// Every frame: our player's pieces count from when they leave workshop mode.
+		void Workshop(bool a_open, Clock::time_point a_now)
+		{
+			if (ours && !a_open && a_now - oursAt >= SETTLE) {
+				ours = false;
+				Note(a_now);
+			}
+		}
 
 		void Note(Clock::time_point a_now)
 		{
@@ -214,13 +234,19 @@ namespace AutoSaveRules
 		}
 
 		// A save of any kind begins, and holds it all; or the world goes (a load).
-		void Clear() { first.reset(); }
+		void Clear()
+		{
+			first.reset();
+			ours = false;
+		}
 
 		[[nodiscard]] bool Waiting() const { return first.has_value(); }
 
 	private:
 		std::optional<Clock::time_point> first;
 		Clock::time_point                last{};
+		bool                             ours = false;  // our player built since the last save, and may still be in workshop mode
+		Clock::time_point                oursAt{};
 	};
 
 	// A save's name as the log may hold it. The engine names a save
@@ -266,12 +292,23 @@ namespace AutoSaveRules
 		std::string lower{ letters };
 		std::ranges::transform(lower, lower.begin(), [](unsigned char a_c) { return static_cast<char>(std::tolower(a_c)); });
 		const bool known = (lower == "save" || lower == "autosave" || lower == "quicksave" || lower == "exitsave") && (number.empty() || all(number, digit));
-		if (!known || parts.size() < 9 || !all(parts[1], hex) || !all(parts[3], hex)) {
+		// Where the location starts: past the character's ID and name, which stand in one of three forms (1.11.240 writes the last):
+		// ID_0_name, IDMname (one letter between), ID_name.
+		std::size_t at = 0;
+		if (parts.size() >= 9 && all(parts[1], hex) && parts[2].size() == 1 && all(parts[3], hex)) {
+			at = 4;
+		} else if (parts.size() >= 7 && parts[1].size() > 9 && all(parts[1].substr(0, 8), hex) && std::isalpha(static_cast<unsigned char>(parts[1][8])) && !hex(static_cast<unsigned char>(parts[1][8])) &&
+				   all(parts[1].substr(9), hex)) {
+			at = 2;
+		} else if (parts.size() >= 8 && parts[1].size() == 8 && all(parts[1], hex) && parts[2].size() >= 2 && all(parts[2], hex)) {
+			at = 3;
+		}
+		if (!known || at == 0) {
 			return std::format("a save named in another form ({} characters)", name.size());
 		}
 		const auto when = parts[parts.size() - 3];
 		std::string location;
-		for (std::size_t i = 4; i + 4 < parts.size(); ++i) {
+		for (std::size_t i = at; i + 4 < parts.size(); ++i) {
 			location += (location.empty() ? "" : "_") + std::string{ parts[i] };
 		}
 		if (location.empty()) {

@@ -224,7 +224,7 @@ target("F4Multiplayer")
     -- never replaces a player's settings.
     add_rules("utils.bin2c", { extensions = { ".ini" } })
     add_files("dist/F4Multiplayer.ini")
-    add_syslinks("ws2_32", "bcrypt", "shell32", "ole32", "user32", "advapi32", "hid", "setupapi")  -- advapi32: GetUserNameW (BugReport.cpp)
+    add_syslinks("ws2_32", "bcrypt", "shell32", "ole32", "user32", "advapi32", "hid", "setupapi", "windowscodecs", "gdi32")  -- windowscodecs, gdi32: a mark's picture (TroublePicture.cpp); advapi32: GetUserNameW (BugReport.cpp)
     -- Windows version resource: ours (src/F4Multiplayer.rc.in) in place of the one CommonLib's plugin rule adds, which
     -- writes the version with ".0" added to set_version's. The rule's on_config has run by now: drop its .rc, add ours.
     on_config(function (target)

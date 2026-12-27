@@ -108,6 +108,8 @@ namespace BugReport
 				return "asked for in the menu";
 			case Why::kDev:
 				return "asked for by the dev channel";
+			case Why::kMark:
+				return "the player marked this moment: something was wrong (the lines \"Trouble mark\" of the log)";
 			case Why::kAfterCrash:
 				return "at start-up, for the crash or hang of an earlier launch";
 			default:
@@ -251,7 +253,7 @@ namespace BugReport
 			std::scoped_lock l{ noticeLock };
 			notice = Text::Format("report.after_problem", { { "file", result.file } });  // shown by Frame
 		} else {
-			Hud::Notify(Text::Format("report.written", { { "file", result.file } }));
+			Hud::Notify(a_why == Why::kMark ? Text::Get("report.marked") : Text::Format("report.written", { { "file", result.file } }));
 		}
 		return result;
 	}

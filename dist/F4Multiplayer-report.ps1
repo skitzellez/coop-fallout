@@ -12,7 +12,7 @@ so it only takes out the names older versions of the mod wrote in their own line
 
 To run it: right-click this file > Run with PowerShell. If Windows says the file is blocked (it came from the
 internet), right-click it > Properties > tick Unblock > OK, and run it again. It changes nothing on your PC except
-writing that one file (and removing its own older ones past the newest three).
+writing that one file (and removing its own older ones past the newest ten).
 
   -Folder <path>  the folder with F4Multiplayer.log, if not Documents\My Games\Fallout4\F4SE
   -NoPause        don't show the file in Explorer or wait for Enter at the end
@@ -507,9 +507,9 @@ function Write-Report([string]$Dir) {
 	$partial = "$path.tmp"
 	[System.IO.File]::WriteAllText($partial, $out.ToString(), $script:Utf8)
 	Move-Item -LiteralPath $partial -Destination $path -Force
-	# The newest three stay, as the mod keeps them, and none half-written.
+	# The newest ten stay, as the mod keeps them, and none half-written.
 	$reports = @(Get-ChildItem -LiteralPath $Dir -File -Force | Where-Object { Test-StampedName $_.Name $script:ReportPrefix } | Sort-Object -Property Name -Descending)
-	foreach ($old in ($reports | Select-Object -Skip 3)) { Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue }
+	foreach ($old in ($reports | Select-Object -Skip 10)) { Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue }
 	foreach ($tmp in @(Get-ChildItem -LiteralPath $Dir -File -Force -Filter "$($script:ReportPrefix)*.txt.tmp")) { Remove-Item -LiteralPath $tmp.FullName -Force -ErrorAction SilentlyContinue }
 	return [pscustomobject]@{ Path = $path; Parts = $parts.Count; Problem = $problem }
 }

@@ -4,7 +4,9 @@
 #include "game/DownRules.h"
 #include "game/Downed.h"
 #include "game/Hud.h"
+#include "game/GameStop.h"
 #include "game/HookChain.h"
+#include "game/OpenMenus.h"
 #include "Text.h"
 
 #include <ShlObj.h>
@@ -175,7 +177,7 @@ namespace AutoSave
 
 		std::string_view Reason(Why a_why)
 		{
-			return a_why == Why::kDown ? "on going down" : a_why == Why::kBuilt ? "after a friend built here" : "after the teleport";
+			return a_why == Why::kDown ? "on going down" : a_why == Why::kBuilt ? "after building" : "after the teleport";
 		}
 
 		// Asks the game for an autosave, as a load door or a bed would: the engine names it (its Autosave rotation) and
@@ -237,6 +239,18 @@ namespace AutoSave
 					a_because);
 			}
 			return held != 0;
+		}
+
+		bool builtWaits = false;  // the autosave after building is due and the game allows none now (told once)
+
+		// Whether the game would make a save now: no menu that stops it, and the engine's own answer (IsSavingAllowed, +BFB3A0,
+		// ID 2228045), which its update of the queued tasks (+BFED40, ID 2228083) asks before it makes an autosave.
+		bool SavesNow()
+		{
+			using Fn = bool (*)(RE::BGSSaveLoadManager*);
+			static REL::Relocation<Fn> allowed{ REL::ID{ 2228045 } };
+			const auto                 manager = RE::BGSSaveLoadManager::GetSingleton();
+			return manager && !GameStop::Now() && allowed(manager);
 		}
 
 		bool tookBackDead = false;  // Frame told of an autosave taken back in this death already
@@ -462,6 +476,12 @@ namespace AutoSave
 		built.Note(Clock::now());
 	}
 
+	void AfterWeBuilt()
+	{
+		std::scoped_lock l{ lock };
+		built.NoteOurs(Clock::now());
+	}
+
 	void OnDying()
 	{
 		TakeBack("the player bleeds out");
@@ -490,10 +510,21 @@ namespace AutoSave
 			deadUntold = 0;
 		}
 		const bool       holds = Downed::HoldsSaves();
+		const bool       workshopMode = OpenMenus::Open(OpenMenus::Menu::kWorkshop);
 		std::unique_lock l{ lock };
 		const auto       now = Clock::now();
 		const auto       missed = book.Unanswered(now);
-		const bool       save = !holds && built.Due(now, book.SinceSave(now));
+		built.Workshop(workshopMode, now);
+		const bool       due = !holds && built.Due(now, book.SinceSave(now));
+		// Not while the game would refuse it (a trade window, the pause menu, a chair being sat in): asked for then, it was refused
+		// and asked for again every 10 s for as long as the window was open. Kept, and made once the game allows it.
+		l.unlock();
+		const bool save = due && SavesNow();
+		l.lock();
+		if (due != save && !builtWaits) {
+			REX::INFO("Save: the autosave after building waits until the game allows a save");
+		}
+		builtWaits = due && !save;
 		if (save) {
 			built.Refused(now);  // until the save begins (OnPreSave): asked again only after a while
 		}

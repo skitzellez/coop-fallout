@@ -122,6 +122,9 @@ TEST("autosaves: a save's name is logged by its kind, place and date, never the 
 	// Another form (another mod's) could hold anything, the player's name too: only its length is told.
 	CHECK(AutoSaveRules::Label("Nora_Saved_Here") == "a save named in another form (15 characters)");
 	CHECK(AutoSaveRules::Label("Nora1_0002A1C9_0_4E6F7261_Concord_000016_20261026211405_1_2") == "a save named in another form (59 characters)");
+	// As 1.11.240 names them now, and as it did for years.
+	CHECK(AutoSaveRules::Label("Save9_0002A1C9_4E6F7261_Commonwealth_000460_20261227120000_10_2") == "Save9 (Commonwealth, 2026-12-27 12:00:00)");
+	CHECK(AutoSaveRules::Label("Autosave3_0002A1C9M4E6F7261_Diamond_City_000246_20200123035855_4_2.fos") == "Autosave3 (Diamond_City, 2020-01-23 03:58:55)");
 	CHECK(AutoSaveRules::Label("Save_x") == "a save named in another form (6 characters)");
 	CHECK(AutoSaveRules::Label("") == "(no name)");
 	CHECK(AutoSaveRules::Label(std::string_view{ "\0", 1 }) == "(no name)");
@@ -365,6 +368,26 @@ TEST("autosaves: the Prefs ini reader copes with odd files")
 	CHECK(!IniBool(std::string("\xFF\xFE[\0M\0A\0I\0N\0]\0\n\0", 18), "MAIN", "bSaveOnTravel"));  // UTF-16: not read, so the default
 	CHECK(!IniBool("[MAIN", "MAIN", "bSaveOnTravel"));  // an unclosed section header
 	CHECK(!IniBool("[MAIN]\nbSaveOnTravel", "MAIN", "bSaveOnTravel"));  // no =
+}
+
+TEST("autosaves: our own building is saved once we are out of workshop mode, never with a piece in hand")
+{
+	AutoSaveRules::Built built;
+	built.NoteOurs(START);
+	built.Workshop(true, START + 300s);  // still building
+	CHECK(!built.Due(START + 300s, 600s));
+	built.Workshop(false, START + 301s);
+	CHECK(!built.Due(START + 305s, 600s));
+	CHECK(built.Due(START + 311s, 600s));
+	CHECK(!built.Due(START + 311s, 60s));  // saved a moment ago
+	built.Clear();
+	built.Workshop(false, START + 400s);
+	CHECK(!built.Waiting());
+	// A save made in workshop mode (a friend's piece asked for it) holds ours too.
+	built.NoteOurs(START + 500s);
+	built.Clear();
+	built.Workshop(false, START + 600s);
+	CHECK(!built.Waiting());
 }
 
 TEST("autosaves: a friend's building is saved once they pause, at the latest a minute after the first piece, and never in Survival or down")

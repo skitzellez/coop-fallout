@@ -1716,7 +1716,9 @@ namespace Session
 			state.z = pos.z;
 			state.heading = player->data.angle.z;
 			const auto process = player->currentProcess;
-			state.speed = Gait::Reported(process && process->middleHigh ? process->middleHigh->animationSpeed : 0.0f, speed);
+			// Stopped by a menu (the pause menu, the Pip-Boy) in the middle of a step, the body keeps that step's speed: sent, it had
+			// our stand-in walk on one spot in every friend's game until the menu closed.
+			state.speed = GamePaused() ? 0.0f : Gait::Reported(process && process->middleHigh ? process->middleHigh->animationSpeed : 0.0f, speed);
 			state.moveMode = static_cast<std::uint16_t>(static_cast<const RE::ActorState&>(*player).moveMode);
 			state.sentMs = Protocol::SentMs(at);
 			// Where the player's own graph has them go, rather than guessed from their path by friends, and where they

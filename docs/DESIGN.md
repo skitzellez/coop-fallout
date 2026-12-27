@@ -197,8 +197,8 @@
   up a few times in a row shows several in a few seconds, which it read as a repeating sound.
   `tests/NoticeSoundTests.cpp` keeps every notice on Hud.cpp's null name and every menu sound on a press.
 - **Log:** `src/Log.cpp`. CommonLib's `F4SE::Init` opens `F4Multiplayer.log` and empties it; just
-  before, `LogRotation::Rotate` (`src/LogRotation.h`, unit tested on real files) moves the last three
-  launches' logs to `.1.log`..`.3.log` with `std::filesystem::rename` and error codes, so nothing can
+  before, `LogRotation::Rotate` (`src/LogRotation.h`, unit tested on real files) moves the last nine
+  launches' logs to `.1.log`..`.9.log` with `std::filesystem::rename` and error codes, so nothing can
   throw inside the `noexcept` Init (CommonLib's rotating sink throws on a failed rename). A file
   another program holds is not kept, and the log says so. Right after Init a sink wrapping
   CommonLib's runs every line through `Redact::Scrub` (`common/Redact.h`): a SteamID64 becomes a
@@ -10175,6 +10175,18 @@ world's own count), `wsnumbers bar on|off` (the bar's hooks answer or pass throu
 builds a generator, a machinegun turret and a bed and the VM's figures are the host's again, figure for figure, with
 no mirror on the VM's workbench; the VM's workshop mode there says the notice once with the host's figures and the
 bar's calls are answered; after the scraps the VM's figures are the host's once more.
+
+## "Something is wrong here" (src/game/TroubleMark.h, TroubleRules.h, TroublePicture.h)
+
+- The player's key (`iKeyMark`, F11, in a session or not) writes "Trouble mark" lines: our place, what the crosshair is on, the NPCs within
+  2500 units with who runs each, its speed, seat and package, and the nearest settlement's figures. It then writes the bug report and asks the
+  friends (`FriendReports::Ask`); `kReportAsked` makes every other game write the same lines at that moment, so the logs can be laid side by side.
+- A picture of the game's own window (`PrintWindow` with PW_RENDERFULLCONTENT, a .jpg through WIC, on a thread of its own) stays on the PC it
+  was made on: it can show names, so it goes in no report. The newest 20 stay.
+- `bAutoSendReport` (off) answers a friend's ask with yes by itself. It is the player's own standing yes, said in their own settings.
+- By themselves, as "Trouble:" lines: an NPC whose motion says it walks and that stays within 40 units for 8 s, out of any seat (a seated
+  one's motion can be a stale one), and a frame of 1.5 s or more in play. A settlement's figures are logged as they change, in every game.
+- Ten launches' logs and ten bug reports are kept.
 
 ## Friends' logs in one bug report (common/ReportBook.h, src/ReportShare.h, src/net/FriendReports.cpp)
 

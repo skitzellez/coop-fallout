@@ -17,7 +17,7 @@ namespace Log
 {
 	namespace
 	{
-		constexpr int KEEP = 3;  // F4Multiplayer.1.log to F4Multiplayer.3.log
+		constexpr int KEEP = 9;  // F4Multiplayer.1.log to F4Multiplayer.9.log
 
 		std::filesystem::path path;
 

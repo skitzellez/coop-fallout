@@ -34,6 +34,7 @@ namespace BugReport
 		kAsked,       // the menu's button
 		kDev,         // the dev channel
 		kAfterCrash,  // at start-up, for a crash or hang of an earlier launch that has no report yet
+		kMark,        // the player's "something is wrong here" key (game/TroubleMark.h)
 		kHang,        // the hang watch, right after its report
 	};
 

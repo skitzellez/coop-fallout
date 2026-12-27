@@ -27,6 +27,8 @@ namespace AutoSave
 	// A friend's build, move, scrap or repair was done at our settlement (WorkshopSync, the host's game): saved soon
 	// (AutoSaveRules::Built).
 	void AfterFriendBuilt();
+	// Our own player placed, moved or wired one in a session: saved soon after they leave workshop mode.
+	void AfterWeBuilt();
 
 	// Once a frame: a request the game never answered with a save is logged, and with the player dead (killed outright,
 	// too), an autosave the game holds is taken back.

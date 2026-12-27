@@ -4571,7 +4571,9 @@ namespace RemotePlayers
 				// they were, as the compass has them, and their stand-in is rightly gone; that is no friend near us.
 				// (Their face on its way, none is placed yet: FACE_GRACE.)
 				const auto heard = (std::max)(a_remote.states.arrived, a_remote.states.refusedAt);
-				facts.wanted = !Rides::Hidden(actor) && facts.away <= StandInDraw::NEAR && a_now - heard <= StateBuffer::STALE_AFTER && (a_remote.face || a_now - a_remote.knownAt >= FACE_GRACE);
+				// Not while a menu has our game stopped (a trade window, the pause menu, the Pip-Boy) either: nothing is moved or drawn anew
+				// in it, so a friend who fast travelled meanwhile stood where they were, was rebuilt and then replaced for nothing.
+				facts.wanted = !GameStop::Now() && !Rides::Hidden(actor) && facts.away <= StandInDraw::NEAR && a_now - heard <= StateBuffer::STALE_AFTER && (a_remote.face || a_now - a_remote.knownAt >= FACE_GRACE);
 				facts.theirLoad = a_remote.loading.Now(a_now).has_value();
 				facts.placed = actor != nullptr;
 				facts.spawnFailed = a_remote.spawnFailed;

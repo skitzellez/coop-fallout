@@ -178,6 +178,8 @@ namespace Config
 		std::uint32_t keyPing = 0x77;        // F8: ping what the crosshair is on (tap, tap twice or hold: PingGestures)
 		bool          pingHintShown = false;  // the hint about it was shown, once ever (bPingHintShown, written by the mod)
 		std::uint32_t keyWhere = 0x79;       // F10: how far and which way each friend is (F5 and F9 are the game's quicksave and quickload)
+		std::uint32_t keyMark = 0x7A;        // F11: something is wrong here: our log, a picture, and the friends' (TroubleMark.h)
+		bool          autoSendReport = false;  // a friend's ask for our log is answered with yes by itself (FriendReports.h)
 		std::uint32_t keyEmotePoint = 0x71;  // F2: point (F9 is the game's quickload)
 		std::uint32_t keyEmoteCheer = 0x72;  // F3: cheer
 		std::uint32_t keyEmoteClap = 0x73;   // F4: clap

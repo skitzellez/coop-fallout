@@ -152,7 +152,7 @@ you pick another.
 - *Playing together*: `bVatsSkipsFriends`, `bVatsSkipsFriendsCompanions`, `bLendPowerArmor`,
   `bPutAwayOwnSettlements`, `bPutAwayWalkThrough` (from your next session), `bHideTutorials`.
 - *Sharing*: `bSyncQuests`, `bSharedRadiants`, `bShareMap`, `bSyncTime`, `sWeather`, `sSnow`, `fXpShare`.
-- *Game*: `bControllerShortcuts`, `sGiveUpTown`, `bFastLoading`, `bRunInBackground`, `bForceSteamRelay` (from your next session), `sPlayerName` (your character's name or your Steam name, from your
+- *Game*: `bControllerShortcuts`, `sGiveUpTown`, `bFastLoading`, `bRunInBackground`, `bAutoSendReport`, `bForceSteamRelay` (from your next session), `sPlayerName` (your character's name or your Steam name, from your
   next session; a name of your own is written in the ini), `sLanguage` (from the next start of the game).
 - *Password*: `sPassword`. The hotkeys are on the main page's *Keybinds*.
 - *Session options*, which count at once in the session you host, but for the ones marked *: *Session and story* (`iMaxPlayers`, `bSaveSession`, `sStory`*,
@@ -362,8 +362,10 @@ These change only your own game. Set them as you like; friends don't need the sa
 
 - `sPlayerName` (character): the name others see. See above.
 - `sLanguage` (empty, the game's language): the language of the mod's messages and menu.
-- `iKeyMenu`, `iKeyPlayerList`, `iKeyTeleport`, `iKeyPing`, `iKeyWhere`, `iKeyChat`, `iKeyTogether`, `iKeyEmotePoint`, `iKeyEmoteCheer`,
+- `iKeyMenu`, `iKeyPlayerList`, `iKeyTeleport`, `iKeyPing`, `iKeyWhere`, `iKeyMark`, `iKeyChat`, `iKeyTogether`, `iKeyEmotePoint`, `iKeyEmoteCheer`,
   `iKeyEmoteClap` and `iKeyVoice`: your hotkeys. See [Hotkeys](#hotkeys).
+- `bAutoSendReport` (false): a friend who asks for your log for a bug report gets it without you being asked each time. The same is
+  taken out of it first, a copy of what was sent stays beside your log, and pictures are never sent.
 - `bVoiceChat` (true), `bVoiceOpenMic` (false) and `fVoiceRange` (60): your voice chat. See [Voice chat](#voice-chat).
   `fVoiceRange` is how far away you can still hear a friend (0: you hear everyone, wherever they are). It changes
   only what you hear, not how far your voice carries to friends.
@@ -494,6 +496,7 @@ At start-up the mod checks the game's version (1.11.240, or one of the [experime
 | F2, F3, F4 | Emotes: point, cheer, clap. Your friends see your stand-in do it. Not in power armor: they slid the view sideways there, so the key says so and does nothing |
 | Y | Text chat. Opens a box to type a line to everybody in the session, with the last lines above it. Enter sends, Esc closes and keeps what you typed. A friend's line shows at the top left. The game goes on while you type. `bTextChat = false` turns it off. Letters your keyboard makes with an input window (Chinese, Japanese) or with an accent key first can be pasted with Ctrl+V |
 | H | Hugs, high fives and holding hands. **Tap** to ask the friend you are looking at for a hug, **hold** for a list with a hug, a high five, holding hands and the emotes. Under **More emotes** you can salute, nod, shake your head, boo, strike a victory pose, sit on the ground, do push-ups, kneel and pray, put your hands up or cower. A pose lasts until you move or tap H. Your friend sees who asks, and taps H for yes. A hug ends as soon as either of you walks, is hit or taps H. Holding hands, you can both walk around, and a tap lets go. Not in power armor or in a fight. Pick another key in the F1 menu under Controls |
+| F11 | **Something is wrong here.** Press it the moment something looks wrong (an NPC stuck on a wall, a piece that vanished, power that is off). Your log then holds where you are, what you look at, the people near you and the settlement's numbers; a picture of the game (`F4Multiplayer-mark-<date>_<time>.jpg`, the newest 20 stay) lands beside the log; and your friends' games write down the same moment and are asked for their logs (at most once a minute). Works alone too |
 | F10 | Where are my friends: a line each with their distance and direction ("Sam: 240 m NE"), or the place they are in when it is elsewhere |
 
 Change them in `F4Multiplayer.ini` (`iKeyPlayerList`, `iKeyTeleport`, `iKeyPing`, `iKeyWhere`, `iKeyChat`, `iKeyTogether`, `iKeyEmotePoint`, `iKeyEmoteCheer`, `iKeyEmoteClap`). They don't
@@ -873,8 +876,8 @@ The mod changes no Windows settings and installs nothing outside these folders.
     for Visual Studio 2015-2022" (x64).
 
   The bug report script (above) reads `f4se.log` and says which of these it looks like.
-- Logs: `Documents\My Games\Fallout4\F4SE\F4Multiplayer.log`, and the last three launches' as
-  `F4Multiplayer.1.log` (the one before) to `.3.log`. They name other players as `player N`, Steam
+- Logs: `Documents\My Games\Fallout4\F4SE\F4Multiplayer.log`, and the last nine launches' as
+  `F4Multiplayer.1.log` (the one before) to `.9.log`. They name other players as `player N`, Steam
   accounts by a short alias such as `~3fa2c1`, and mask IP addresses. Crash logs, hang `.dmp` files,
   screenshots and logs from older versions can still hold names: the bug report file (above) takes
   them out of the logs and crash logs. `sLogLevel = debug` adds more detail when you are asked for it.
