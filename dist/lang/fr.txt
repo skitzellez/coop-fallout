@@ -227,6 +227,7 @@ down.no_save = Vous ne pouvez pas sauvegarder tant que vous êtes à terre
 down.everybody = Tout le monde est à terre.
 down.comes_back = Si personne ne vous relève dans les {n} s, vous suivez votre ami jusqu'à ce qu'il le fasse. Vous ne mourez pas
 down.give_up_town = Maintenez {key} pour ne plus attendre et vous réveiller en ville
+down.town_after = Si personne ne vous relève en {n} s, vous vous réveillez en ville. Vous ne mourez pas
 down.watching = Vous suivez {player} jusqu'à ce qu'on vous relève
 down.watching_far = {player} est trop loin pour être suivi, mais peut encore venir vous relever
 down.alone = Il n'y a plus personne pour vous aider. Vous vous relevez seul dans un instant

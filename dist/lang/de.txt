@@ -223,6 +223,7 @@ down.no_save = Du kannst nicht speichern, solange du am Boden bist
 down.everybody = Alle liegen am Boden.
 down.comes_back = Hilft dir in {n} Sek. niemand auf, siehst du deinem Freund zu, bis er kommt. Du stirbst nicht
 down.give_up_town = Halte {key}, um nicht länger zu warten und in einer Stadt aufzuwachen
+down.town_after = Hilft dir in {n} Sek. niemand auf, wachst du in einer Stadt auf. Du stirbst nicht
 down.watching = Du siehst {player} zu, bis dir aufgeholfen wird
 down.watching_far = {player} ist zu weit weg zum Zusehen, kann dir aber noch aufhelfen
 down.alone = Niemand ist mehr da, um dir zu helfen. Du stehst gleich von selbst auf

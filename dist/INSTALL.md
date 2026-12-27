@@ -372,7 +372,7 @@ These change only your own game. Set them as you like; friends don't need the sa
 - `iFriendRadioVolume` (50): how loud the radios and holotapes on friends' Pip-Boys are for you, in percent (0: you hear none). On the menu's Voice page.
 - `bSpokenLines` (true): hear what's said near you in a friend's game.
 - `bHealthBars` (true): a friend's name and health bar over their head.
-- `sGiveUpTown` (nearest): the town you wake up in when you give up while down: `nearest`, `sanctuary`, `diamondcity`,
+- `sGiveUpTown` (nearest): the town you wake up in when nobody helps you up in time, or when you give up: `nearest`, `sanctuary`, `diamondcity`,
   `goodneighbor`, `bunkerhill`, or `off`.
 - `bControllerShortcuts` (true): the co-op actions on a controller, View held with the D-pad.
 - `bCompassMarkers` (true): friends' markers on your compass, with their name and distance, an arrow for a friend above or below you,

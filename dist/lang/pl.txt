@@ -225,6 +225,7 @@ down.no_save = Nie możesz zapisać gry, gdy jesteś powalony
 down.everybody = Wszyscy leżą.
 down.comes_back = Jeśli nikt nie pomoże ci wstać w ciągu {n} s, oglądasz znajomego, aż to zrobi. Nie giniesz
 down.give_up_town = Przytrzymaj {key}, by nie czekać i obudzić się w mieście
+down.town_after = Jeśli nikt ci nie pomoże w {n} s, obudzisz się w mieście. Nie zginiesz
 down.watching = Oglądasz {player}, aż pomoże ci wstać
 down.watching_far = {player} jest za daleko, by oglądać, ale wciąż może przyjść i pomóc ci wstać
 down.alone = Nie ma już nikogo, kto by ci pomógł. Za chwilę wstaniesz bez pomocy

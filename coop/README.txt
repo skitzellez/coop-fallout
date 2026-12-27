@@ -81,9 +81,9 @@ SHARED XP, QUESTS AND FRIENDLY FIRE
 - You both get 100% of the XP from kills, discoveries, locks, hacking and crafting, at any distance. Shared quests pay you both.
 - When one of you accepts a quest, the other sees its name on screen, however far away.
 - Friendly fire is off: your shots and explosions don't hurt your friend. The host can change it in the menu.
-- While one of you is alive, the other never dies for good and no save is loaded. After 45 seconds down without help you
-  watch through your friend's eyes until they come and help you up. Hold the give-up key to start watching at once.
-  Too far apart for your game to show your friend: you see your own body until they are near.
+- While one of you is alive, the other never dies for good and no save is loaded. After 45 seconds down without help
+  you wake up in the nearest town you know.
 - A place one of you discovers is on both maps, ready for fast travel, and pays its XP once to each of you.
-- Nobody coming? Keep holding the key shown on screen to stop waiting and wake up in the nearest town you know. The town: F1 > Settings > Game.
+- Nobody coming? Hold the key shown on screen to go to that town at once. The town: F1 > Settings > Game.
+  Set to off, you watch through your friend's eyes until they help you up.
 - Both down: you both start again together at the last safe spot. After three times in a few minutes it is a normal death.

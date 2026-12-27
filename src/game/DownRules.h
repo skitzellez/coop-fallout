@@ -359,7 +359,7 @@ namespace DownRules
 		bool nobodyLeft = false;      // every friend in the session is down or dead (NobodyLeft)
 		bool startMayCome = false;    // we are in touch with the server, our word on where we would start again sent or still to come: not once our starts are used up (SafeSpot::Starts)
 		bool landed = true;           // no move of our player is on its way (StartAgain)
-		bool townWaits = false;       // there is a town to wake up in for one who gives up (TownRules)
+		bool townWaits = false;       // there is a town to wake up in for one who gives up or whose time is up (TownRules)
 		Clock::duration gameDownTime = GAME_DOWN_TIME;  // the longest the game's own essential down lasts with the game running (its settings; Self)
 	};
 
@@ -393,9 +393,9 @@ namespace DownRules
 		bool                fixCamera = false;     // the camera's way back loops on its transition, whenever seen: pointed at the view (Downed.cpp FixCamera)
 		bool                strayBleedOut = false;  // with finishDown: up, settled, out of any down or knock-down, and the bleed-out camera or layer still on
 		bool                endTransition = false;  // the camera's transition state on for TRANSITION_STUCK: switched to where it goes, or a view (Downed.cpp EndTransition)
-		bool                watch = false;     // the time is up and somebody still stands: they watch that friend, until helped up
+		bool                watch = false;     // the time is up, no town waits and somebody still stands: they watch that friend, until helped up
 		bool                comeBack = false;  // nobody is left in the session to help: get them up at the last safe spot (ComeBack), said each frame until it is done
-		bool                toTown = false;  // given up, with a town to wake up in: up without help (ComeBack) and off to it, said each frame until it is done
+		bool                toTown = false;  // given up or out of time, with a town to wake up in: up without help (ComeBack) and off to it, said each frame until it is done
 		bool                keptUp = false;  // a script keeps the player essential: down, they are stood up (the engine's own end, as standUp), never left to bleed out (Self)
 	};
 
@@ -626,6 +626,11 @@ namespace DownRules
 				// A down ends by its own clock, a give-up, help, or everybody being down; never by the friend count: a
 				// dropped connection or a friend who crashed and comes back within the bleed-out can still help.
 				// A friend plays on: a death here would load an old save and throw away what the two did since.
+				// Nobody came in time: as if they had given up, so they wake up in a town (TownRules) and don't lie there until
+				// a friend comes. Not with everybody down: the group starts again together, in a moment.
+				if (timeUp && a_facts.enabled && !a_facts.nobodyLeft && rules.comesBack && a_facts.townWaits) {
+					giveUp = true;
+				}
 				if (giveUp && rules.comesBack && a_facts.townWaits) {
 					step.essential = true;
 					step.stayDown = true;

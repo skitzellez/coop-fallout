@@ -67,6 +67,9 @@ TEST("towns: giving up while down, or later while watching, goes to the town wit
 {
 	for (const bool town : { true, false }) {
 		for (const auto waited : { 3s, 60s }) {
+			if (town && waited > DownRules::BLEEDOUT_TIME) {
+				continue;  // their time took them there already (the next test)
+			}
 			auto             now = DownRules::Clock::time_point{ 1000s };
 			DownRules::Self  self;
 			DownRules::Facts facts{ .enabled = true, .townWaits = town };
@@ -92,6 +95,42 @@ TEST("towns: giving up while down, or later while watching, goes to the town wit
 				CHECK(!self.WaitsForHelp());
 				CHECK(frame().standUp);
 			}
+		}
+	}
+}
+
+TEST("towns: nobody helps in time, and they wake up in the town with no key held; with everybody down the group's start comes first")
+{
+	for (const bool everybody : { false, true }) {
+		auto             now = DownRules::Clock::time_point{ 1000s };
+		DownRules::Self  self;
+		DownRules::Facts facts{ .enabled = true, .startMayCome = true, .townWaits = true };
+		self.SetRules({ .groupRestart = true, .comesBack = true });
+		const auto frame = [&] {
+			now += 100ms;
+			const auto step = self.Frame(facts, now);
+			facts.essential = step.essential.value_or(facts.essential);
+			CHECK(!step.kill);
+			CHECK(!step.watch);
+			return step;
+		};
+		frame();
+		facts.down = true;
+		frame();
+		const auto down = now;
+		while (now < down + DownRules::BLEEDOUT_TIME - 200ms) {
+			CHECK(!frame().toTown);
+		}
+		facts.nobodyLeft = everybody;
+		frame();
+		frame();
+		const auto step = frame();
+		CHECK(step.toTown == !everybody);
+		CHECK(self.MayStartAgain(1) == everybody);
+		if (!everybody) {
+			REQUIRE(self.ComeBack(false, now));
+			CHECK(!self.WaitsForHelp());
+			CHECK(frame().standUp);
 		}
 	}
 }

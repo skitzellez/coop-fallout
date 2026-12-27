@@ -845,7 +845,7 @@ namespace Downed
 				if (self.GetRules().comesBack && Config::Get().giveUpTown != TownRules::OFF) {
 					Hud::Notify(Text::Format("down.give_up_town", { { "key", GiveUpKey() } }));
 				}
-				Hud::Notify(Text::Format(self.GetRules().comesBack ? "down.comes_back" : AutoSaveRules::DeathWarning({ .wentDown = true }), { { "n", seconds } }));
+				Hud::Notify(Text::Format(self.GetRules().comesBack ? (Config::Get().giveUpTown != TownRules::OFF ? "down.town_after" : "down.comes_back") : AutoSaveRules::DeathWarning({ .wentDown = true }), { { "n", seconds } }));
 			}
 			if (a_step.tellEverybody) {
 				Hud::Notify(Text::Get("down.everybody"));
@@ -971,7 +971,7 @@ namespace Downed
 			if (a_start && !townTrip.To()) {
 				if (const auto town = TownFor(a_player)) {
 					townTrip.Begin(*town, a_now);
-					REX::INFO("Downed: given up; our player wakes up in {} (sGiveUpTown = {})", town->title, Config::Get().giveUpTown);
+					REX::INFO("Downed: given up or out of time; our player wakes up in {} (sGiveUpTown = {})", town->title, Config::Get().giveUpTown);
 				}
 			}
 			const auto town = townTrip.To();

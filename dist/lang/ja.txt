@@ -238,6 +238,7 @@ down.no_save = ダウン中はセーブできません
 down.everybody = 全員がダウンしました。
 down.comes_back = {n}秒以内に助け起こされないと、助けが来るまでフレンドの視点を見ます。死亡しません
 down.give_up_town = {key}長押しで待つのをやめ、町で目を覚まします
+down.town_after = {n}秒以内に誰も助けなければ、町で目を覚まします。死ぬことはありません
 down.watching = 助け起こされるまで{player}の視点を見ています
 down.watching_far = {player}は遠すぎて視点を見られませんが、まだ助けに来られます
 down.alone = 助けられる人がいません。まもなく自力で立ち上がります

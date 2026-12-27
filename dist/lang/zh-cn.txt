@@ -223,6 +223,7 @@ down.no_save = 倒下时无法存档
 down.everybody = 所有人都倒下了。
 down.comes_back = 如果 {n} 秒内没人扶起你，你会观看好友的视角，直到被扶起。你不会死亡
 down.give_up_town = 按住 {key} 不再等待，在城镇醒来
+down.town_after = 如果 {n} 秒内无人扶起你，你会在城镇醒来。你不会死亡
 down.watching = 你正在观看 {player} 的视角，直到被扶起
 down.watching_far = {player} 太远，无法观看，但仍可以来扶起你
 down.alone = 没有人能帮你了。你很快会自行站起
