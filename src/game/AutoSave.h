@@ -24,6 +24,10 @@ namespace AutoSave
 	// the one the death loads, is never one of a dead player.
 	void OnDying();
 
+	// A friend's build, move, scrap or repair was done at our settlement (WorkshopSync, the host's game): saved soon
+	// (AutoSaveRules::Built).
+	void AfterFriendBuilt();
+
 	// Once a frame: a request the game never answered with a save is logged, and with the player dead (killed outright,
 	// too), an autosave the game holds is taken back.
 	void Frame();

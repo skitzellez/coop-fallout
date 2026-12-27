@@ -228,6 +228,11 @@ namespace Protocol
 	//
 	// The name a player gave an NPC of theirs, a robot named at the robot workbench (kReportNpcName 232, kNpcName 233,
 	// NpcName): new message ids only, no welcome bytes, no session layout change.
+	//
+	// After 0.39.0 (the release that takes it is a new minor version): a player's state names what they stand on, a lift's car or
+	// another animated static (PlayerState::platform, a U32 last in the state; only when it isn't 0, platformNode and px, py, pz
+	// after it), and a press on a world activator says which floor of a lift it asked for (Activation::floor, a byte last in
+	// the message of a plugin's reference). No new message ids, no welcome bytes, no session layout change.
 	inline constexpr std::uint16_t LAST_NUMBER = 86;
 	// What every hello from 0.24.0 on holds in the old number's slot: above every number a release used, so no server
 	// of an older release takes a new hello for its own, and it never changes again.
@@ -393,7 +398,7 @@ namespace Protocol
 	//   221-224   the stories of quest mods (kReportStoryPlan, kStoryPlan, kReportStoryMove, kStoryMove)
 	//   225, 226  the places and people such a quest picked (kReportStoryPicks, kStoryPicks)
 	//   227, 228  who makes the plan where no game hosts (kStoryOffer, kStoryAsk)
-	//   229, 230  the vertibird ride
+	//   229, 230  what a player rides (kReportRide, kPlayerRide)
 	//   231       a quest creature that died unshared (kReportQuestAliasDeath)
 	//   232, 233  the name a player gave an NPC (kReportNpcName, kNpcName)
 	//   234, 235  the radio everyone hears together (kReportRadio, kRadio)
@@ -411,9 +416,12 @@ namespace Protocol
 	//   256, 257  high fives, hugs and holding hands (kReportTogether, kTogether)
 	//   258       the whole group down (kGroupDown)
 	//   260, 261  a line of text chat (kReportChat, kChat)
+	//   262-269   kept for what other mods' interactions send
+	//   270       Overboss Colter's shield (kBossShield, the same number both ways)
 	//   280, 281  a Stimpak used on a friend (kReportStimpak, kStimpak); COOP Fallout's own, apart from the numbers above
 	//   282, 283  a quest accepted (kReportQuestBegun, kQuestBegun), 284 XP from locks, terminals and crafting (kReportWorkXp),
-	//   and 285, 286 XP from a place discovered (kReportFindXp, kFindXp); its own too
+	//   and 285, 286 XP from a place discovered (kReportFindXp, kFindXp), 287, 288 the seats NPCs use (kActorSeats,
+	//   kActorSeatsRelay); its own too
 	// A new type also goes in IsMessageType() and Samples() in tests/ProtocolSamples.h (the tests fail to build or fail without them), so the robustness tests reach its decoder.
 	// Up to 254 a type is one byte on the wire. 255 is none: it says that the real one follows in two bytes, and those
 	// begin at 256, so each type has one way to be written (Writer, Reader::Type; PeekType for a packet not read yet).
@@ -511,6 +519,7 @@ namespace Protocol
 		kReportStoryMove = 223,   // a planned story's scene or line takes the sender's player somewhere (StoryMove; 0.35.0)
 		kStoryOffer = 227,        // the sender's game would share its quest mods' stories (bShareModQuests); only a dedicated server answers (StoryOffer; 0.35.0)
 		kReportStoryPicks = 225,  // what the sender's game picked for a planned quest as it started, or a question whether it may pick (StoryPicks; 0.35.0)
+		kReportRide = 229,        // the sender's player rides a vertibird, at which seat, or rides nothing now (Ride; 0.35.0)
 		kReportRadio = 234,       // how a radio station is in the sender's game, and what it plays there when it leads (RadioState)
 		kReportQuestAliasDeath = 231,  // a run-once quest's creature died in the sender's game that no spawn of theirs stood for (QuestAliasDeath)
 		kReportNpcName = 232,     // the name a player gave an NPC the sender's game runs, or their companion, as it is now (NpcName)
@@ -617,6 +626,7 @@ namespace Protocol
 		kStoryMove = 224,         // a planned story's scene or line takes another player somewhere (StoryMove, with the server's id): ours goes with them (0.35.0)
 		kStoryAsk = 228,          // a dedicated server, to one who offered: make the plan and send it, as a host's game does; with a number, to everyone: so many of its quests changed since the session was last played (StoryOffer; 0.35.0)
 		kStoryPicks = 226,        // the picks of a planned quest every game starts it with, or who is to make them (StoryPicks, with the server's id; 0.35.0)
+		kPlayerRide = 230,        // what another player rides now (Ride, with the server's id): their stand-in sits there (0.35.0)
 		kNpcName = 233,           // the name the session has for an NPC, cleaned (NpcName, with whose game said it); empty: none
 		kTrade = 250,             // an item given to one player (Trade): offered to its giver first, then waiting for its receiver; told to those two alone
 		kRadio = 235,             // who leads a radio station and what plays on it (RadioState, with the leader's id): each change, and to a joiner
@@ -629,6 +639,7 @@ namespace Protocol
 		kGroupDown = 258,         // both ways: where our downed player lies and the safe spot our game knows; and to that player alone: everybody is down, start again there (GroupDown)
 		kReportChat = 260,        // (client -> server) a line of text chat the sender wrote (Chat)
 		kChat = 261,              // a line another player wrote, to everyone else in the session (Chat, with the writer's id)
+		kBossShield = 270,        // both ways: how Overboss Colter's shield stands in the game that runs him (BossShield)
 		kReportStimpak = 280,     // (client -> server) the sender used one of their Stimpaks on a friend beside them (Revive: whom)
 		kStimpak = 281,           // a friend used one of theirs on you (Revive: who)
 		kReportQuestBegun = 282,  // (client -> server) the sender accepted a quest (QuestDone: which)
@@ -636,6 +647,8 @@ namespace Protocol
 		kReportWorkXp = 284,      // (client -> server) XP the sender got for no kill and no quest: a lock, a terminal, a workbench, a talk (XpGain); friends hear it as kPartyXp
 		kReportFindXp = 285,      // (client -> server) XP the sender got for a place they discovered (XpGain)
 		kFindXp = 286,            // another player's, for those whose own game didn't discover it (XpGain)
+		kActorSeats = 287,        // (client -> server) the furniture NPCs the sender runs sit or lie in, or none any more (ActorSeat list)
+		kActorSeatsRelay = 288,   // the same, from their owners
 		kPlacing = 252,           // both ways: the piece the sender (or another player) holds in workshop mode now, or that they hold none (Placing)
 	};
 
@@ -670,11 +683,33 @@ namespace Protocol
 		// (0 forward, 64 right, 128 back, 192 left), and the pitch they aim at, up (+) or down (-) in degrees.
 		std::uint8_t direction = 0;
 		std::int8_t  pitch = 0;
+		// What they stand on when the game's own animation moves such things (a lift's car; src/game/PlatformRide.h): the
+		// reference, the node of its 3D under their feet by name (empty: the root of its 3D), and where they are from that
+		// node. A friend's game places the stand-in from its own copy of the node, so it rides the car drawn there. 0: the
+		// ground, or anything else, and then nothing more of this is on the wire.
+		std::uint32_t platform = 0;
+		std::string   platformNode;
+		float         px = 0, py = 0, pz = 0;
+
+		static constexpr std::size_t MAX_PLATFORM_NODE = 64;
+		// A car is a room, and its node is in it or near it: a longer way from the node is no place on it.
+		static constexpr float       MAX_PLATFORM_OFFSET = 2048.0f;
+
+		// Nothing named, or a reference every game has, a node name of printable characters, and a place near the node.
+		[[nodiscard]] bool PlatformValid() const
+		{
+			if (platform == 0) {
+				return platformNode.empty() && px == 0.0f && py == 0.0f && pz == 0.0f;
+			}
+			const auto close = [](float a_v) { return std::isfinite(a_v) && a_v >= -MAX_PLATFORM_OFFSET && a_v <= MAX_PLATFORM_OFFSET; };
+			return IsShareableRef(platform) && platformNode.size() <= MAX_PLATFORM_NODE &&
+			       std::ranges::all_of(platformNode, [](char a_c) { return a_c >= 0x20 && a_c < 0x7F; }) && close(px) && close(py) && close(pz);
+		}
 
 		[[nodiscard]] bool IsFinite() const
 		{
 			return InWorld(x) && InWorld(y) && InWorld(z) &&
-			       std::isfinite(heading) && std::isfinite(speed);
+			       std::isfinite(heading) && std::isfinite(speed) && PlatformValid();
 		}
 	};
 
@@ -740,6 +775,10 @@ namespace Protocol
 		// The answer to a server's kChallenge (protocol 85), PROOF_SIZE bytes; empty in a hello that answers none. With it the
 		// password field is empty (a join over UDP never sends the password).
 		std::vector<std::uint8_t> proof;
+		// The joiner's Fallout 4, "1.11.191" (GameCheck.h), only when it is not the one the mod is built for: empty for
+		// 1.11.240, whose hello is the same bytes as before. One that names a version sets the byte at the old list's place
+		// too, so a server from before this, which would let it in without a word, refuses it.
+		std::string gameVersion;
 	};
 
 	// kChallenge: what a server holding a password asks of a hello that doesn't prove it: HMAC-SHA256 of the nonce and the
@@ -1366,6 +1405,8 @@ namespace Protocol
 		std::uint32_t   index = 0;
 		std::uint32_t   playerId = 0;
 		ContainerChange change;
+
+		bool operator==(const IndexedContainerChange&) const = default;
 	};
 
 	// Shared storage (SessionRules::sharedStorage): a home's or a settlement's container (LootScope::IsStorage in the
@@ -1890,6 +1931,14 @@ namespace Protocol
 		kPart = 3,  // press the part of the piece whose base is Activation::part (0.34.0)
 	};
 
+	// Which end of a lift's shaft (Activation::floor).
+	enum class LiftFloor : std::uint8_t
+	{
+		kNone = 0,
+		kBottom = 1,
+		kTop = 2,
+	};
+
 	// A button, switch or lever the sender pressed: the others press the same one, so what it drives
 	// (a door, an elevator, a light) happens in their games too. Only activators travel; doors,
 	// containers and pickups have their own messages.
@@ -1910,6 +1959,9 @@ namespace Protocol
 		// script placed and linked to it (an elevator's button). That reference has no name in the session, as each game's
 		// script places its own. refId is the piece it is linked to.
 		std::uint32_t part = 0;
+		// A plugin's reference only: the floor the press sends its lift to in the presser's own game (src/game/LiftRules.h), so
+		// a friend's lift goes to that floor too, never the other way. kNone: no lift we know, press it and see.
+		LiftFloor floor = LiftFloor::kNone;
 
 		bool operator==(const Activation&) const = default;
 	};
@@ -2196,7 +2248,7 @@ namespace Protocol
 	// destruction data, as their game has it now: its health (the engine's own units, as Destruction's; NO_PIECE_HEALTH
 	// while it has none: never damaged, or repaired) and whether the engine counts it destroyed (what workshop mode's
 	// Repair goes by). Unlike Destruction it is the builder's game's say alone and goes both ways: a copy is wrecked to
-	// it and mended to it (src/game/WorkshopDamage.h).
+	// it and mended to it (src/game/WorkshopDamage.h). An entry may name a turret: destroyed is down, and it has no health.
 	inline constexpr float NO_PIECE_HEALTH = -1.0f;
 	inline constexpr float MAX_PIECE_HEALTH = 1.0e7f;  // past this a message is no game's: dropped
 
@@ -2859,6 +2911,9 @@ namespace Protocol
 		// The pitch its owner's copy aims its gun at, up (+) or down (-) in degrees (AimPoint.h), or NO_AIM while that
 		// copy has no aim point. The flags have no bit left to say which.
 		std::int8_t aimPitch = NO_AIM;
+		// How far that aim is turned from the body's heading (PackAimTurn), 0 with no aim: an NPC shoots to its side as it
+		// walks, and its copies would point the gun and fire along the body.
+		std::int8_t aimTurn = 0;
 		// When the owner's game sampled it, on the owner's clock (SentMs; 0: not said), as PlayerState::sentMs: the copies
 		// draw the states as far apart as they were sampled, however they arrive (MirrorClock.h).
 		std::uint32_t sentMs = 0;
@@ -2896,6 +2951,23 @@ namespace Protocol
 			return std::nullopt;
 		}
 		return static_cast<float>(a_aimPitch);
+	}
+
+	// ActorState::aimTurn from the angle an NPC's aim is turned from its body's heading (radians, clockwise positive, as
+	// headings are): 256 steps a turn, about 1.4 degrees each. No finite angle is no turn.
+	inline std::int8_t PackAimTurn(float a_radians)
+	{
+		constexpr float TURN = 2.0f * 3.14159265358979f;
+		if (!std::isfinite(a_radians)) {
+			return 0;
+		}
+		const auto steps = static_cast<int>(std::lround(std::remainder(a_radians, TURN) / TURN * 256.0f));
+		return static_cast<std::int8_t>(steps >= 128 ? steps - 256 : steps);
+	}
+
+	inline float UnpackAimTurn(std::int8_t a_aimTurn)
+	{
+		return static_cast<float>(a_aimTurn) / 256.0f * 2.0f * 3.14159265358979f;
 	}
 
 	// kPlayerHit: playerId is the victim; byPlayer = the sender hit them (friendly fire), not an
@@ -2963,7 +3035,13 @@ namespace Protocol
 		inline constexpr std::uint8_t kHandLeft = 15;
 		inline constexpr std::uint8_t kHandRight = 16;
 		inline constexpr std::uint8_t kLetGo = 17;
-		inline constexpr std::uint8_t kMax = kLetGo;
+		// Emotes that play files of the game's own (src/game/EmoteRules.h has them in this order): a gesture is said once, a pose
+		// held again every second. Players only.
+		inline constexpr std::uint8_t kEmoteFirst = 18;
+		inline constexpr std::uint8_t kEmoteLast = 27;
+		inline constexpr std::uint8_t kEmoteUp = 28;    // the pose ends by its way out (they stand up)
+		inline constexpr std::uint8_t kEmoteOver = 29;  // it ends at once (they walk off)
+		inline constexpr std::uint8_t kMax = kEmoteOver;
 	}
 
 	// A weapon shot (or another ShotAction), for the animation. refId 0 = the player themselves,
@@ -3096,6 +3174,16 @@ namespace Protocol
 		friend bool operator==(const Sneak&, const Sneak&) = default;
 	};
 
+	// kBossShield: how Overboss Colter's shield stands in the game that runs him, for the copies to follow
+	// (src/game/OverbossRules.h). value: 0 it is up, to 1 just brought down, as his script keeps it.
+	struct BossShield
+	{
+		std::uint32_t refId = 0;
+		float         value = 0.0f;
+
+		friend bool operator==(const BossShield&, const BossShield&) = default;
+	};
+
 	// A form from a plugin file, the same record in every game with the same load order (or translated: FormTranslate);
 	// not one a game made at runtime (0xFF......), whose id names whatever that game made at that number.
 	[[nodiscard]] constexpr bool IsDataFileForm(std::uint32_t a_id)
@@ -3146,6 +3234,20 @@ namespace Protocol
 		{
 			return base != 0 && (ref == 0 || IsShareableRef(ref)) && InWorld(x) && InWorld(y) && InWorld(z);
 		}
+	};
+
+	// The furniture an NPC sits or lies in in the game that runs it (NpcSeats.h); a base of 0: it is in none (any more).
+	struct ActorSeat
+	{
+		static constexpr std::uint8_t NO_SPOT = 0xFF;
+
+		std::uint32_t refId = 0;
+		Seat          seat;
+		std::uint8_t  spot = NO_SPOT;  // which of its places (a bench's left or right, a double bed's sides), as the engine numbers them
+
+		bool operator==(const ActorSeat&) const = default;
+
+		[[nodiscard]] bool Valid() const { return IsActorRef(refId) && (seat == Seat{} ? spot == NO_SPOT : seat.Valid()); }
 	};
 
 	// The kind of menu a player is in (PlayerStatus::menu, protocol 48), for their stand-in in friends' games: the
@@ -3236,6 +3338,53 @@ namespace Protocol
 
 		bool operator==(const Loading&) const = default;
 	};
+
+	// Where a player sits in a vertibird (0.35.0), by the seat's own keyword (Fallout4.esm's p-AttachGunner, ...;
+	// src/game/RideRules.h). kNone: they ride nothing.
+	enum class RideSeat : std::uint8_t
+	{
+		kNone = 0,
+		kGunner = 1,  // the door gun: every player's in their own game
+		kPilot = 2,
+		kCopilot = 3,
+		kPassenger = 4,
+		kSlot1 = 5,
+		kSlot2 = 6,
+	};
+	inline constexpr std::uint8_t MAX_RIDE_SEAT = static_cast<std::uint8_t>(RideSeat::kSlot2);
+
+	// What a player rides, said when it changes and kept by the server for who joins later (0.35.0). Two names for the bird,
+	// each when there is one: the reference every game has or the spawn id their game shares it under, and the quest alias
+	// that holds it, which in a friend's game holds that game's own bird of the same flight. No place in it: the seat says that,
+	// and the friend's game puts their stand-in in the seat of its own bird.
+	struct Ride
+	{
+		std::uint32_t playerId = 0;  // ignored client -> server; the server sets it
+		RideSeat      seat = RideSeat::kNone;
+		std::uint32_t vehicle = 0;
+		std::uint32_t quest = 0;
+		std::uint16_t alias = 0;
+
+		bool operator==(const Ride&) const = default;
+
+		// Riding nothing names nothing, and an alias is a plugin quest's.
+		[[nodiscard]] bool Valid() const
+		{
+			if (static_cast<std::uint8_t>(seat) > MAX_RIDE_SEAT || (vehicle != 0 && !IsActorRef(vehicle)) || (quest != 0 && !IsShareableRef(quest)) || (quest == 0 && alias != 0)) {
+				return false;
+			}
+			return seat != RideSeat::kNone || (vehicle == 0 && quest == 0);
+		}
+	};
+
+	// Two players aboard one bird: the very same one, or each their own game's bird of one flight (the same quest alias). Each game
+	// flies its own along the path in its own time, so their places can be thousands of units apart while each sees the other in the
+	// seat beside them. For any rule that asks whether two players are beside each other, they are.
+	constexpr bool RideTogether(const Ride& a_one, const Ride& a_other)
+	{
+		return a_one.seat != RideSeat::kNone && a_other.seat != RideSeat::kNone &&
+		       ((a_one.vehicle != 0 && a_one.vehicle == a_other.vehicle) || (a_one.quest != 0 && a_one.quest == a_other.quest && a_one.alias == a_other.alias));
+	}
 
 	// The radio everyone hears together (kReportRadio, kRadio with the server's id; common/RadioRules.h, RadioBook.h): how a station is
 	// in the sender's game, and from its leader what plays on it. A game reports when it starts or stops listening, at a pause, and
@@ -4016,6 +4165,13 @@ namespace Protocol
 		a_writer.U32(a_state.sentMs);
 		a_writer.U8(a_state.direction);
 		a_writer.U8(static_cast<std::uint8_t>(a_state.pitch));
+		a_writer.U32(a_state.platform);
+		if (a_state.platform != 0) {
+			a_writer.Str(a_state.platformNode, PlayerState::MAX_PLATFORM_NODE);
+			a_writer.F32(a_state.px);
+			a_writer.F32(a_state.py);
+			a_writer.F32(a_state.pz);
+		}
 	}
 
 	inline PlayerState ReadState(Reader& a_reader)
@@ -4034,6 +4190,13 @@ namespace Protocol
 		state.sentMs = a_reader.U32();
 		state.direction = a_reader.U8();
 		state.pitch = static_cast<std::int8_t>(a_reader.U8());
+		state.platform = a_reader.U32();
+		if (state.platform != 0) {
+			state.platformNode = a_reader.Str(PlayerState::MAX_PLATFORM_NODE);
+			state.px = a_reader.F32();
+			state.py = a_reader.F32();
+			state.pz = a_reader.F32();
+		}
 		return state;
 	}
 
@@ -4081,9 +4244,13 @@ namespace Protocol
 		w.U64(a_msg.identity);
 		// Where versions before 35 had their list (a byte's count of names of up to 80 bytes): empty, so a server of
 		// one of those still reads the hello whole and says the version differs. The list follows.
-		w.U8(0);
+		// (1 instead when a game version comes at the end, which no older server takes.)
+		w.U8(a_msg.gameVersion.empty() ? 0 : 1);
 		WritePlugins(w, a_msg.plugins);
 		w.Bytes(a_msg.proof);
+		if (!a_msg.gameVersion.empty()) {
+			w.Str(a_msg.gameVersion, VersionCheck::MAX_LENGTH);
+		}
 		return w.Data();
 	}
 
@@ -4187,11 +4354,18 @@ namespace Protocol
 		msg.world.sessionId = r.U64();
 		msg.world.containerFrom = r.U32();
 		msg.identity = r.U64();
-		if (r.U8() != 0) {
+		const auto more = r.U8();
+		if (more > 1) {
 			return std::nullopt;  // the old list's place, empty since version 35
 		}
 		auto plugins = ReadPlugins(r);
 		msg.proof = r.Bytes(PROOF_SIZE);
+		if (more == 1) {
+			msg.gameVersion = r.Str(VersionCheck::MAX_LENGTH);
+			if (msg.gameVersion.empty()) {
+				return std::nullopt;
+			}
+		}
 		if (!plugins || !r.Ok() || (!msg.proof.empty() && msg.proof.size() != PROOF_SIZE)) {
 			return std::nullopt;
 		}
@@ -4847,6 +5021,34 @@ namespace Protocol
 		return msg;
 	}
 
+	// kReportRide or kPlayerRide.
+	inline std::vector<std::uint8_t> Encode(const Ride& a_msg, MessageType a_type)
+	{
+		Writer w{ a_type };
+		w.U32(a_msg.playerId);
+		w.U8(static_cast<std::uint8_t>(a_msg.seat));
+		w.U32(a_msg.vehicle);
+		w.U32(a_msg.quest);
+		w.U16(a_msg.alias);
+		return w.Data();
+	}
+
+	inline std::optional<Ride> DecodeRide(std::span<const std::uint8_t> a_data)
+	{
+		Reader r{ a_data };
+		r.Type();
+		Ride msg;
+		msg.playerId = r.U32();
+		msg.seat = static_cast<RideSeat>(r.U8());
+		msg.vehicle = r.U32();
+		msg.quest = r.U32();
+		msg.alias = r.U16();
+		if (!r.Ok() || !r.AtEnd() || !msg.Valid()) {
+			return std::nullopt;
+		}
+		return msg;
+	}
+
 	// kReportRadio or kRadio.
 	inline std::vector<std::uint8_t> Encode(const RadioState& a_msg, MessageType a_type)
 	{
@@ -5059,6 +5261,8 @@ namespace Protocol
 			if (a_msg.want == BuiltWant::kPart) {
 				w.U32(a_msg.part);
 			}
+		} else {
+			w.U8(static_cast<std::uint8_t>(a_msg.floor));
 		}
 		return w.Data();
 	}
@@ -5090,9 +5294,11 @@ namespace Protocol
 			}
 			return msg;
 		}
-		if (!r.Ok() || !r.AtEnd() || !IsShareableRef(msg.refId)) {
+		const auto floor = r.U8();
+		if (!r.Ok() || !r.AtEnd() || !IsShareableRef(msg.refId) || floor > static_cast<std::uint8_t>(LiftFloor::kTop)) {
 			return std::nullopt;
 		}
+		msg.floor = static_cast<LiftFloor>(floor);
 		return msg;
 	}
 
@@ -8312,6 +8518,7 @@ namespace Protocol
 			w.U8(a.gait);
 			w.U8(a.gaitRate);
 			w.U8(static_cast<std::uint8_t>(a.aimPitch));
+			w.U8(static_cast<std::uint8_t>(a.aimTurn));
 			w.U32(a.sentMs);
 			w.U8(a.life);
 		});
@@ -8335,6 +8542,7 @@ namespace Protocol
 			a.gait = r.U8();
 			a.gaitRate = r.U8();
 			a.aimPitch = static_cast<std::int8_t>(r.U8());
+			a.aimTurn = static_cast<std::int8_t>(r.U8());
 			a.sentMs = r.U32();
 			a.life = r.U8() == ActorLife::kDown ? ActorLife::kDown : ActorLife::kUp;
 			return a;
@@ -8343,6 +8551,39 @@ namespace Protocol
 			return std::nullopt;
 		}
 		return states;
+	}
+
+	// kActorSeats (client -> server) or kActorSeatsRelay (server -> client): up to MAX_ACTORS_PER_PACKET.
+	inline std::vector<std::uint8_t> Encode(const std::vector<ActorSeat>& a_msg, MessageType a_type)
+	{
+		return EncodeList(a_type, a_msg, [](Writer& w, const ActorSeat& a) {
+			w.U32(a.refId);
+			w.U32(a.seat.ref);
+			w.U32(a.seat.base);
+			w.F32(a.seat.x);
+			w.F32(a.seat.y);
+			w.F32(a.seat.z);
+			w.U8(a.spot);
+		});
+	}
+
+	inline std::optional<std::vector<ActorSeat>> DecodeActorSeats(std::span<const std::uint8_t> a_data)
+	{
+		auto seats = DecodeList<ActorSeat>(a_data, [](Reader& r) {
+			ActorSeat a;
+			a.refId = r.U32();
+			a.seat.ref = r.U32();
+			a.seat.base = r.U32();
+			a.seat.x = r.F32();
+			a.seat.y = r.F32();
+			a.seat.z = r.F32();
+			a.spot = r.U8();
+			return a;
+		});
+		if (!seats || !std::ranges::all_of(*seats, [](const ActorSeat& a) { return a.Valid(); })) {
+			return std::nullopt;
+		}
+		return seats;
 	}
 
 	inline std::vector<std::uint8_t> Encode(const PlayerHit& a_msg, MessageType a_type)
@@ -8708,6 +8949,25 @@ namespace Protocol
 		w.U32(a_msg.base);
 		w.Str(a_msg.name, MAX_PING_NAME_LENGTH);
 		return w.Data();
+	}
+
+	inline std::vector<std::uint8_t> Encode(const BossShield& a_msg)
+	{
+		Writer w{ MessageType::kBossShield };
+		w.U32(a_msg.refId);
+		w.F32(a_msg.value);
+		return w.Data();
+	}
+
+	// None for a reference of no plugin file or a value that is no number from 0 to 1.
+	inline std::optional<BossShield> DecodeBossShield(std::span<const std::uint8_t> a_data)
+	{
+		Reader r{ a_data };
+		r.Type();
+		BossShield msg;
+		msg.refId = r.U32();
+		msg.value = r.F32();
+		return r.Ok() && r.AtEnd() && IsShareableRef(msg.refId) && msg.value >= 0.0f && msg.value <= 1.0f ? std::optional{ msg } : std::nullopt;
 	}
 
 	inline std::vector<std::uint8_t> Encode(const Sneak& a_msg)

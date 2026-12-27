@@ -314,3 +314,32 @@ TEST("friend map: our arrow goes back on top only when something is drawn over i
 	CHECK(!NeedsRaise(0, 1));
 	CHECK(!NeedsRaise(0, 0));
 }
+
+TEST("friend map: the door toward a friend is the first of the fewest to their interior, else the way out")
+{
+	constexpr std::uint32_t HOUSE = 0x100, CELLAR = 0x101, TUNNEL = 0x102, SHOP = 0x200, SEALED = 0x300;
+	const auto at = [](Door a_door, Point a_at) {
+		a_door.at = a_at;
+		return a_door;
+	};
+	Doors doors;
+	doors.Add(at(Out(HOUSE, { 1000.0, 1000.0 }), { 1.0, 0.0 }));
+	doors.Add(at(Into(HOUSE, CELLAR), { 2.0, 0.0 }));
+	doors.Add(at(Into(CELLAR, HOUSE), { 3.0, 0.0 }));
+	doors.Add(at(Into(CELLAR, TUNNEL), { 4.0, 0.0 }));
+	doors.Add(at(Into(TUNNEL, CELLAR), { 5.0, 0.0 }));
+	doors.Add(at(Out(SHOP, { 5000.0, 0.0 }), { 6.0, 0.0 }));
+	const auto x = [&](std::uint32_t a_cell, std::uint32_t a_goal) {
+		const auto door = doors.Toward(a_cell, a_goal);
+		return door ? door->x : -1.0;
+	};
+	CHECK(x(HOUSE, 0) == 1.0);        // they are outside
+	CHECK(x(HOUSE, CELLAR) == 2.0);   // next door
+	CHECK(x(HOUSE, TUNNEL) == 2.0);   // two doors on: the first of them
+	CHECK(x(TUNNEL, 0) == 5.0);       // out through two interiors
+	CHECK(x(HOUSE, SHOP) == 1.0);     // another building: out first
+	CHECK(x(TUNNEL, SHOP) == 5.0);
+	CHECK(x(SEALED, 0) == -1.0);      // no way known
+	doors.Add(at(Out(SEALED, { 0.0, 0.0 }), { 7.0, 0.0 }));
+	CHECK(x(SEALED, 0) == 7.0);       // a door found since counts
+}

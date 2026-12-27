@@ -1,5 +1,9 @@
+#include "game/ArmorFrames.h"
+#include "game/LeadAnyone.h"
+#include "game/NpcSeats.h"
 #include "game/NpcSync.h"
 
+#include "MainThread.h"
 #include "AttackBook.h"
 #include "NpcNames.h"
 #include "game/ActorMods.h"
@@ -57,6 +61,7 @@
 #include "game/RollHook.h"
 #include "game/Rolls.h"
 #include "game/SaveGuard.h"
+#include "game/SecondDog.h"
 #include "game/SessionDeaths.h"
 #include "game/SettlerCommand.h"
 #include "game/Spawns.h"
@@ -153,6 +158,7 @@ namespace NpcSync
 		// An NPC we run.
 		struct Owned
 		{
+			Protocol::ActorSeat seatSaid;   // the furniture the friends' games were told it uses (SayUsedSeats); base 0: none
 			RE::NiPoint3       lastPosition;
 			Clock::time_point  lastTime{};
 			Puppets::GaitGraph graph;  // which locomotion graph it has (Puppets::GaitGraphOf), asked again while it had none
@@ -273,6 +279,8 @@ namespace NpcSync
 		Clock::time_point                                             nextParts{};
 		constexpr auto                                                SEAT_INTERVAL = 250ms;  // how often the seats of the NPCs we run are looked at (WatchSeats)
 		Clock::time_point                                             nextSeats{};
+		Clock::time_point                                             nextSeatsAgain{};
+		ArmorFrames::Played                                           seatClock;  // the time our game ran, for the copies' seats (NpcSeats)
 		std::unordered_map<std::uint32_t, Protocol::NpcEquipment>      sentGear;   // owned NPCs: what was last reported
 		MirrorGear::Known                                             mirrorGear;  // what we keep of the gear of the NPCs friends' games run, each by its name below
 		auto&                                                         knownGear = mirrorGear.gear;  // mirrored NPCs: what their owner reported
@@ -670,7 +678,7 @@ namespace NpcSync
 			if (SaveGuard::LookUp<RE::Actor>(a_mirror.registeredId) == a_mirror.registered) {
 				// What a friend's companion was lent goes back while it is still a mirror, and what it put away of its own goes on
 				// again (CompanionGear.h): no save holds the friend's gear on it.
-				if (loan != loans.end()) {
+				if (loan != loans.end() && CompanionGear::GivesBackAtStop(Spawns::IsSettlerCopy(a_id), a_runnerChanged)) {
 					loanGivenBack += Equipment::GiveBackCompanionGear(a_mirror.registered, loan->second);
 					KeepTakenOnly(loan);
 				}
@@ -817,6 +825,15 @@ namespace NpcSync
 			RE::Actor*              standIn = nullptr;
 		};
 
+		// Whether an NPC is in a scene of a quest the session shares: it stays where that scene runs. The friend's game may be at
+		// another step of it, and had Nick walk back to his office halfway to Kellogg's house. It leads the friend on from
+		// here (LeadAnyone.h).
+		bool PlaysTheStory(RE::Actor* a_actor)
+		{
+			const auto scene = a_actor->GetCurrentScene();
+			return scene && scene->parentQuest && QuestSync::SharesHere(scene->parentQuest);
+		}
+
 		// The friend standing next to an NPC we run (not one ShouldHandOff gives away) whom it goes to, after
 		// FriendlyHandOff::DWELL, or 0. The cheap facts first: an NPC near us, or with no friend near it, is let be without
 		// asking the engine about hostility.
@@ -849,7 +866,7 @@ namespace NpcSync
 				.at = at,
 				.hostileToUs = a_actor->GetHostileToActor(player),
 				.inCombat = a_actor->IsInCombat() || a_actor->currentCombatTarget.get().get() != nullptr,
-				.ours = IsOurCompanion(a_actor) || a_id == talkingTo || Dialogue::Holds(a_actor) || PlacedScenes::Holds(a_id) ||
+				.ours = IsOurCompanion(a_actor) || a_id == talkingTo || Dialogue::Holds(a_actor) || PlaysTheStory(a_actor) || PlacedScenes::Holds(a_id) ||
 				        std::ranges::any_of(commanding, [&](const SettlerCommand::Judged& a_settler) { return a_settler.id == a_id; }),
 				.fought = hold.FoughtLately(a_id, a_now),
 				.handedOffLately = handOffBook.Lately(a_id, a_now),
@@ -1450,10 +1467,13 @@ namespace NpcSync
 					}
 				}
 				ReadGait(actor, kind, state);
-				// The pitch it aims its gun at, from the point its combat AI gave its weapon aim; the copies have no AI
-				// to give them one (AimPoint::ForMirror).
+				// The pitch it aims its gun at and how far that aim is turned from its body, from the point its combat AI gave
+				// its weapon aim; the copies have no AI to give them one (AimPoint::ForMirror).
 				if (const auto point = Puppets::AimPointOf(actor)) {
-					state.aimPitch = Protocol::PackAimPitch(AimPoint::OwnerPitch({ pos.x, pos.y, pos.z }, AimPoint::Point{ point->x, point->y, point->z }));
+					const AimPoint::Point feet{ pos.x, pos.y, pos.z };
+					const AimPoint::Point at{ point->x, point->y, point->z };
+					state.aimPitch = Protocol::PackAimPitch(AimPoint::OwnerPitch(feet, at));
+					state.aimTurn = Protocol::PackAimTurn(AimPoint::OwnerTurn(feet, state.heading, at));
 				}
 				if (actor->GetWeaponMagicDrawn()) {
 					state.flags |= Protocol::kWeaponDrawn;
@@ -1500,6 +1520,31 @@ namespace NpcSync
 					WorldSync::ReportAmbush(said.furniture, said.say == AmbushShare::Say::kOpened);
 				}
 			}
+		}
+
+		// The chairs and beds the NPCs we run use, as they change, and all in one now and then (NpcSeats::SAY_AGAIN).
+		void SayUsedSeats(Clock::time_point a_now)
+		{
+			if (GamePaused()) {
+				return;
+			}
+			const bool again = a_now >= nextSeatsAgain;
+			if (again) {
+				nextSeatsAgain = a_now + NpcSeats::SAY_AGAIN;
+			}
+			std::vector<Protocol::ActorSeat> seats;
+			for (auto& [id, track] : owned) {
+				const auto actor = LoadedActor(id);
+				if (!actor || Puppets::IsRegistered(actor) || track.graph.family != MirrorGait::Family::kPerson) {
+					continue;
+				}
+				const auto seat = NpcSeats::Of(id, actor);
+				if (!(seat.seat == track.seatSaid.seat) || seat.spot != track.seatSaid.spot || (again && seat.seat.base != 0)) {
+					track.seatSaid = seat;
+					seats.push_back(seat);
+				}
+			}
+			SendList(seats, [](const std::vector<Protocol::ActorSeat>& a) { return Protocol::Encode(a, Protocol::MessageType::kActorSeats); }, true);
 		}
 
 		// Reports the gear of the NPCs we run whenever it changes (and once when we start running one).
@@ -1744,7 +1789,7 @@ namespace NpcSync
 			if (!RolledDressable(a_actor, a_id)) {
 				if (rolledOwnSaid.insert(a_id).second) {
 					++rolledOwn;
-					REX::INFO("NpcSync: {:08X} is not dressed to its owner's roll here (a companion's or a settler's: what a player gave it); a friend's companion is lent its gear, any other wears what it carries of its owner's", a_id);
+					REX::INFO("NpcSync: {:08X} is not dressed to its owner's roll here (a companion's or a settler's: what a player gave it); a friend's companion and the host's settler are lent its gear, any other wears what it carries of its owner's", a_id);
 				}
 				return std::nullopt;
 			}
@@ -1778,7 +1823,10 @@ namespace NpcSync
 		// (a corpse here holds no more than theirs).
 		bool LoanEnds(RE::Actor* a_actor, std::uint32_t a_id)
 		{
-			return !Companions::FollowsFriend(a_id) || IsOurCompanion(a_actor) || a_actor->IsDead(false);
+			return !CompanionGear::Lends({ .friendsCompanion = Companions::FollowsFriend(a_id),
+				.hostsSettler = Spawns::IsSettlerCopy(a_id),
+				.ourCompanion = IsOurCompanion(a_actor),
+				.dead = a_actor->IsDead(false) });
 		}
 
 		// The loan given back (its own put on again, the friend's taken out), and the copy dressed again from what it carries
@@ -1862,13 +1910,13 @@ namespace NpcSync
 					continue;
 				}
 				if (LoanEnds(actor, id)) {
-					REX::INFO("NpcSync: {:08X} is a friend's companion no longer, or dead, so what it was lent goes back", id);
+					REX::INFO("NpcSync: {:08X} is a friend's companion or the host's settler no longer, or dead, so what it was lent goes back", id);
 					GiveLoanBack(actor, id, it);
 				} else if (const auto gear = knownGear.find(id); gear != knownGear.end() && loanRedresses[id] < LOAN_REDRESSES) {
 					if (const auto differs = Equipment::CompanionMatch(actor, &it->second, gear->second, knownRolled.contains(id))) {
 						const auto tries = ++loanRedresses[id];
 						++loansRedressed;
-						REX::INFO("NpcSync: {:08X}, a friend's companion, no longer wears what theirs does ({}), so it is dressed again ({} of {})", id, *differs, tries,
+						REX::INFO("NpcSync: {:08X}, a friend's companion or the host's settler, no longer wears what theirs does ({}), so it is dressed again ({} of {})", id, *differs, tries,
 							LOAN_REDRESSES);
 						dressAgainAt[id] = a_now;
 					}
@@ -2267,7 +2315,8 @@ namespace NpcSync
 			std::size_t          next = snaps.size();  // the first state the path goes on through (MotionPath.h)
 			// The pitch its owner's copy aims at: blended between the two states it is drawn between, as its place and
 			// heading are, so its gun sweeps up a target rather than stepping (AimPoint::BlendAim).
-			auto ownerAim = Protocol::UnpackAimPitch(state.aimPitch);
+			auto  ownerAim = Protocol::UnpackAimPitch(state.aimPitch);
+			float ownerTurn = Protocol::UnpackAimTurn(state.aimTurn);
 			for (std::size_t i = 1; i < snaps.size(); ++i) {
 				const auto& a = snaps[i - 1];
 				const auto& b = snaps[i];
@@ -2282,6 +2331,7 @@ namespace NpcSync
 				state.z = std::lerp(a.state.z, b.state.z, t);
 				state.heading = LerpAngle(a.state.heading, b.state.heading, t);
 				ownerAim = AimPoint::BlendAim(Protocol::UnpackAimPitch(a.state.aimPitch), Protocol::UnpackAimPitch(b.state.aimPitch), t);
+				ownerTurn = AimPoint::BlendTurn(Protocol::UnpackAimPitch(a.state.aimPitch).has_value(), Protocol::UnpackAimTurn(a.state.aimTurn), Protocol::UnpackAimTurn(b.state.aimTurn), t);
 				const float dx = b.state.x - a.state.x;
 				const float dy = b.state.y - a.state.y;
 				if (dx * dx + dy * dy > 1.0f) {
@@ -2317,6 +2367,7 @@ namespace NpcSync
 				.gait = state.gait,
 				.gaitRate = state.gaitRate,
 				.ownerAim = ownerAim,
+				.ownerTurn = ownerTurn,
 				.path = path,
 				.lookAhead = gap > 0.0f ? MotionDrive::LookAheadFor(gap) : 0.0f,
 			};
@@ -3098,6 +3149,7 @@ namespace NpcSync
 
 		void UpdateMirrors(Clock::time_point a_now)
 		{
+			const auto played = seatClock.Advance(a_now, GamePaused());
 			std::optional<std::vector<OwnerMenu>> ownerMenus;  // read once, for the first copy gone silent
 			for (auto it = mirrors.begin(); it != mirrors.end();) {
 				const auto id = it->first;
@@ -3268,6 +3320,10 @@ namespace NpcSync
 				if (auto motion = Sample(mirror, a_now)) {
 					motion->rate = RealTime::WorldRate(owner);
 					Puppets::SetTarget(actor, *motion);
+				}
+				// In the chair or the bed its owner's is in.
+				if (!MirrorFrames::InCopy(actor)) {
+					NpcSeats::Update(id, owner, actor, { latest->state.x, latest->state.y, latest->state.z }, latest->state.life == Protocol::ActorLife::kUp, played);
 				}
 				++it;
 			}
@@ -3560,6 +3616,15 @@ namespace NpcSync
 		}
 	}
 
+	void ApplySeats(const std::vector<Protocol::ActorSeat>& a_seats)
+	{
+		for (const auto& seat : a_seats) {
+			if (const auto owner = OwnerOf(seat.refId); owner != 0 && owner != localId) {
+				NpcSeats::Heard(seat, owner);
+			}
+		}
+	}
+
 	void ApplyStates(const std::vector<Protocol::ActorState>& a_states)
 	{
 		if (Story::InOpening()) {
@@ -3631,7 +3696,14 @@ namespace NpcSync
 	bool IsOurCompanion(RE::Actor* a_actor)
 	{
 		static const auto faction = RE::TESForm::GetFormByID<RE::TESFaction>(CURRENT_COMPANION_FACTION);
-		return a_actor && faction && a_actor->IsInFaction(faction);
+		return a_actor && faction && a_actor->IsInFaction(faction) && SecondDog::WithUs(a_actor);
+	}
+
+	bool HostsSettlerHere(RE::Actor* a_actor)
+	{
+		MainThread::Assert("NpcSync::HostsSettlerHere");
+		const auto id = a_actor && !a_actor->IsDead(false) ? SessionId(a_actor->GetFormID()) : 0;
+		return id != 0 && Spawns::IsSettlerCopy(id) && !IsOurCompanion(a_actor);
 	}
 
 	bool RunsLocally(std::uint32_t a_refId)
@@ -3680,6 +3752,11 @@ namespace NpcSync
 	std::uint32_t TalkClaimed()
 	{
 		return talkFirm ? talkingTo : 0;
+	}
+
+	bool PeerTalksTo(std::uint32_t a_npc)
+	{
+		return peerTalks.Holder(a_npc, localId, Clock::now()).has_value();
 	}
 
 	void OnPeerTalk(std::uint32_t a_player, std::uint32_t a_talkingTo)
@@ -3912,6 +3989,7 @@ namespace NpcSync
 		if (now >= nextSeats) {
 			nextSeats = now + SEAT_INTERVAL;
 			WatchSeats(now);
+			SayUsedSeats(now);
 		}
 		// A robot half built goes on as soon as its last part is on: each part makes its whole body anew, and at one a second it
 		// flickered for 3 to 7 s (2026-12-25).
@@ -4005,6 +4083,7 @@ namespace NpcSync
 			SendList(claims, [](const std::vector<Protocol::ActorClaim>& a) { return Protocol::Encode(a); }, true);
 		}
 		UpdateMirrors(now);
+		LeadAnyone::Update();
 		HoldRegen(now);  // copies taken over mid-fight, this frame's takeovers included (TakeoverFight.h)
 		ReplayTalk(now);  // our E on a copy, played again once the takeover it claimed is ours (TalkReplay.h)
 		MirrorFrames::Update();
@@ -4192,6 +4271,8 @@ namespace NpcSync
 		// included: let go to its own AI with the copy kept out of saves, the next save had it in a frame it had not.
 		MirrorFrames::LeaveAll("the session ends");
 		ReleaseMirrors();
+		NpcSeats::Reset();
+		LeadAnyone::Reset();
 		keptOff.clear();
 		notBrought.clear();
 		keptBusy.clear();
@@ -4387,12 +4468,12 @@ namespace NpcSync
 			// tools/rig/gearcmp.sh says so rather than read it as a match). A friend's companion is matched as it is lent its gear
 			// (Equipment::CompanionMatch); any other copy not dressed to its owner's roll keeps its own (a settler, our companion),
 			// and RolledMatch would call it a match it never is, so it says "own".
-			const bool friendsCompanion = Companions::FollowsFriend(sid) && !IsOurCompanion(actor);
+			const bool lent = !LoanEnds(actor, sid);  // a friend's companion, the host's settler
 			const auto loan = loans.find(sid);
-			const auto differs = friendsCompanion ? Equipment::CompanionMatch(actor, loan != loans.end() ? &loan->second : nullptr, report->second.items, true) :
+			const auto differs = lent ? Equipment::CompanionMatch(actor, loan != loans.end() ? &loan->second : nullptr, report->second.items, true) :
 			                                        Equipment::RolledMatch(actor, report->second, given);
 			const auto match = !actor->Get3D()                                       ? std::string("unloaded") :
-			                   !friendsCompanion && !RolledDressable(actor, sid)    ? std::string("own") :
+			                   !lent && !RolledDressable(actor, sid)                ? std::string("own") :
 			                   differs                                               ? std::format("no ({})", *differs) :
 			                                                                           std::string("yes");
 			// unrolled: the owner's items the copy's lists can't give (picked up or given in play there), never given here.
@@ -4451,7 +4532,7 @@ namespace NpcSync
 			}
 		}
 		if (actor && m.registered == actor) {
-			out += " " + Puppets::Describe(actor);
+			out += " " + Puppets::Describe(actor) + " " + NpcSeats::Describe(a_refId);
 		}
 		if (actor) {
 			out += " " + DescribeAi(actor);

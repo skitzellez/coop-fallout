@@ -70,3 +70,17 @@ TEST("second dog: asked along, it takes the place the game gave Dogmeat, unless 
 	CHECK(!SecondDogRules::WrongDog(SecondDogRules::DOGMEAT, false, false));
 	CHECK(!SecondDogRules::WrongDog(0xFF00100B, true, false));
 }
+
+TEST("second dog: a friend's dog is no companion of ours, whatever the record the two share says")
+{
+	constexpr std::uint32_t OURS = 0xFF00100B, COPY = 0xFF00136C;
+	using SecondDogRules::DOGMEAT;
+	using SecondDogRules::WithUs;
+	CHECK(WithUs(DOGMEAT, false, DOGMEAT));   // the host's own, with their friend's copy by them
+	CHECK(!WithUs(COPY, false, DOGMEAT));
+	CHECK(!WithUs(COPY, false, 0));
+	CHECK(WithUs(OURS, false, OURS));         // the friend's game
+	CHECK(!WithUs(DOGMEAT, true, OURS));
+	CHECK(!WithUs(DOGMEAT, false, OURS));     // gone home from his owner
+	CHECK(WithUs(DOGMEAT, false, 0));         // nothing read yet: the game's word
+}

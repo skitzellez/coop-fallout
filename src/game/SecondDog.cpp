@@ -50,6 +50,9 @@ namespace SecondDog
 			std::uint32_t times = 0;
 		};
 		std::map<std::uint32_t, Tried> tried;
+		// For WithUs, noted at each look: the dog in our slot, and whether Dogmeat is a friend's.
+		std::atomic<std::uint32_t> inSlot{ 0 };
+		std::atomic<bool>          dogmeatTheirs{ false };
 
 		// The swap form, made once in memory: it is in no plugin, has no id and no save knows of it.
 		RE::BGSMaterialSwap* Coat()
@@ -286,6 +289,16 @@ namespace SecondDog
 		return SecondDogRef(dog) && !dog->IsDead(false);
 	}
 
+	bool WithUs(RE::Actor* a_actor)
+	{
+		const auto base = a_actor ? a_actor->GetObjectReference() : nullptr;
+		if (!base || base->GetFormID() != SecondDogRules::DOGMEAT_BASE) {
+			return true;
+		}
+		const auto id = a_actor->GetFormID();
+		return SecondDogRules::WithUs(id, id == SecondDogRules::DOGMEAT && dogmeatTheirs, inSlot);
+	}
+
 	void Frame()
 	{
 		const auto now = Clock::now();
@@ -301,6 +314,8 @@ namespace SecondDog
 			}
 		}
 		const auto slot = Companions::InDogmeatSlot();
+		inSlot = slot;
+		dogmeatTheirs = Companions::FollowsFriend(SecondDogRules::DOGMEAT);
 		WatchTalk(slot != 0 ? SaveGuard::LookUp(slot) : nullptr);
 		if (!gift.Asked() && coming.dog == 0 && SecondDogRules::WrongDog(slot, Chosen(), Companions::FollowsFriend(SecondDogRules::DOGMEAT))) {
 			const auto dog = TalkDog(DogQuest())->GetFormID();
@@ -317,6 +332,8 @@ namespace SecondDog
 	void OnGameLoaded()
 	{
 		gift.Drop();
+		inSlot = 0;
+		dogmeatTheirs = false;
 		coming = {};
 		tried.clear();
 	}

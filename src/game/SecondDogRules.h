@@ -66,6 +66,17 @@ namespace SecondDogRules
 		return a_slot == DOGMEAT && a_secondAsked && !a_theirs;
 	}
 
+	// Whether a dog the game says is with our player (CurrentCompanionFaction) is. Dogmeat's record is a unique NPC's, so
+	// the engine writes that faction into the record and not on the dog: with one of them in our slot, every dog of the
+	// record reads as our companion, our copy of a friend's among them. Taken for ours it was never mirrored: it ran its
+	// own AI by our player, and fought, while the friend's own dog was with them (in a game, 2026-12-26).
+	// a_friends: the session's book has it as a friend's companion. a_slot: the dog in our slot, 0 for none or not read
+	// yet: the game's word stands then for Dogmeat himself, not for a dog made at run time, which may be a friend's.
+	[[nodiscard]] constexpr bool WithUs(std::uint32_t a_ref, bool a_friends, std::uint32_t a_slot)
+	{
+		return !a_friends && (a_slot == a_ref || (a_slot == 0 && a_ref == DOGMEAT));
+	}
+
 	// The gift: asked for as our recruit of Dogmeat is refused, made once he is out of our slot and nobody else is in it.
 	class Gift
 	{

@@ -4,12 +4,14 @@
 #include "Text.h"
 #include "game/ArmPose.h"
 #include "game/Downed.h"
+#include "game/Emotes.h"
 #include "game/Equipment.h"
 #include "game/Hud.h"
 #include "game/IdleFile.h"
 #include "game/OpenMenus.h"
 #include "game/Party.h"
 #include "game/RemotePlayers.h"
+#include "game/Rides.h"
 #include "game/SafeSpots.h"
 #include "game/SaveGuard.h"
 #include "game/TogetherPose.h"
@@ -214,6 +216,10 @@ namespace Together
 				Hud::Notify(*why);
 				return;
 			}
+			if (Rides::FriendRides(a_friend)) {  // their game would say so a moment later
+				Hud::Notify(Text::Format("together.cant", { { "player", NameOf(a_friend) } }));
+				return;
+			}
 			if (RemotePlayers::InPowerArmor(a_friend)) {
 				Hud::Notify(Text::Format("together.friend_armor", { { "player", NameOf(a_friend) } }));
 				return;
@@ -257,6 +263,9 @@ namespace Together
 						static_cast<void>(IdleFile::Stop(figure));
 					}
 					auto stop = one.stop;
+					if (a_pose != Pose::kNone) {
+						Emotes::Forget(a_player);  // the figure is this one's now
+					}
 					if (TogetherPose::IsHug(a_pose)) {
 						stop.Cancel();
 					} else if (TogetherPose::IsHug(one.pose)) {
@@ -291,9 +300,8 @@ namespace Together
 				static_cast<void>(IdleFile::Stop(a_player));
 				stopOurs.Begin(Now(Clock::now()));
 			}
-			const auto camera = RE::PlayerCamera::GetSingleton();
-			if (was.wasFirstPerson && camera && !Downed::IsDown() && !a_player->IsDead(false) && camera->QCameraEquals(RE::CameraStates::k3rdPerson)) {
-				FirstPerson(camera);
+			if (was.wasFirstPerson) {
+				ViewBack(a_player);
 			}
 		}
 
@@ -312,6 +320,7 @@ namespace Together
 				Send(view.Stop());
 				return;
 			}
+			Emotes::Stop("a friend and they do something together");  // first: it puts the view back
 			Own one{ .with = a_with, .since = a_now, .from = At(a_player), .fromHeading = a_player->data.angle.z, .theirFrom = At(figure), .theirHeading = figure->data.angle.z };
 			one.health = HealthOf(a_player);
 			one.armed = a_player->GetWeaponMagicDrawn();
@@ -327,10 +336,7 @@ namespace Together
 					return;
 				}
 				one.meeting = *meeting;
-				if (const auto camera = RE::PlayerCamera::GetSingleton(); camera && camera->QCameraEquals(RE::CameraStates::kFirstPerson)) {
-					one.wasFirstPerson = true;
-					ThirdPerson(camera);
-				}
+				one.wasFirstPerson = ViewFromBehind();
 			}
 			if (one.armed) {
 				a_player->DrawWeaponMagicHands(false);
@@ -438,7 +444,7 @@ namespace Together
 				if (one.actor != 0 && one.actor != id) {
 					ArmPose::Forget(one.actor);  // that figure is gone
 				}
-				if (figure && one.actor == id && one.stop.Due(Now(a_now)) && IdleFile::Playing(figure)) {
+				if (figure && one.actor == id && one.stop.Due(Now(a_now)) && !Emotes::On(it->first) && IdleFile::Lingers(figure)) {
 					REX::INFO("Together: player {}'s figure still plays the hug: stopped again", it->first);
 					static_cast<void>(IdleFile::Stop(figure));
 				}
@@ -478,6 +484,10 @@ namespace Together
 
 	void Tap()
 	{
+		if (Emotes::Ours()) {
+			Emotes::Leave();
+			return;
+		}
 		if (view.Now()) {
 			LetGo();
 			return;
@@ -580,13 +590,14 @@ namespace Together
 				Play(player, now);
 			}
 		}
-		if (stopOurs.Due(Now(now)) && player && !own && IdleFile::Playing(player)) {
+		if (stopOurs.Due(Now(now)) && player && !own && !Emotes::Ours() && IdleFile::Lingers(player)) {
 			REX::INFO("Together: our player's hug still plays: stopped again");
 			static_cast<void>(IdleFile::Stop(player));
 		}
 		if (!shown.empty()) {
 			ShowFrame(player, now);
 		}
+		Emotes::Frame(player);
 	}
 
 	std::vector<Protocol::Together> TakeOutgoing() { return std::exchange(outgoing, {}); }
@@ -595,7 +606,10 @@ namespace Together
 	{
 		const auto pose = TogetherPose::PoseOf(a_action);
 		if (!pose) {
-			return false;
+			return Emotes::Show(a_player, a_action);
+		}
+		if (Rides::FriendRides(a_player)) {
+			return true;  // late: it would take their figure out of its seat's pose
 		}
 		// With our own player it goes by what we are in ourselves, not by when their word comes.
 		if (own && own->with.playerId == a_player) {
@@ -626,6 +640,7 @@ namespace Together
 	void OnPlayerLeft(std::uint32_t a_player)
 	{
 		view.Gone(a_player);
+		Emotes::Forget(a_player);
 		if (own && own->with.playerId == a_player) {
 			EndOwn(Player(), "the friend left");
 		}
@@ -635,10 +650,28 @@ namespace Together
 		}
 	}
 
+	void OnFriendRides(std::uint32_t a_player)
+	{
+		const auto figure = FigureOf(a_player);
+		const auto it = shown.find(a_player);
+		if (figure && (Emotes::On(a_player) || (it != shown.end() && (TogetherPose::IsHug(it->second.pose) || it->second.stop.Waiting())))) {
+			REX::INFO("Together: player {} rides: what their figure plays ends ({})", a_player, IdleFile::Stop(figure));
+		}
+		Emotes::Forget(a_player);
+		if (it != shown.end()) {
+			if (figure) {
+				static_cast<void>(ArmPose::Release(figure));
+			}
+			ArmPose::Forget(it->second.actor);
+			shown.erase(it);
+		}
+	}
+
 	void BeforeSaveOrLoad()
 	{
 		Send(view.Stop());
 		EndOwn(Player(), "a save or a load comes");
+		Emotes::Stop("a save or a load comes");
 	}
 
 	void OnGameLoaded()
@@ -652,11 +685,14 @@ namespace Together
 		}
 		shown.clear();
 		stopOurs.Cancel();
+		Emotes::Clear();
 	}
 
 	void Reset()
 	{
 		EndOwn(Player(), "the session ended");
+		Emotes::Stop("the session ended");
+		Emotes::Clear();
 		for (const auto& [id, one] : shown) {
 			ArmPose::Forget(one.actor);
 		}
@@ -666,9 +702,36 @@ namespace Together
 		looked = 0;
 	}
 
+	bool In() { return own.has_value(); }
+
+	TogetherPose::Facts FactsNow(RE::PlayerCharacter* a_player)
+	{
+		return FactsOf(a_player && a_player->GetParentCell() && a_player->Get3D(false) ? a_player : nullptr, Clock::now(), nullptr);
+	}
+
+	float HealthNow(RE::PlayerCharacter* a_player) { return a_player ? HealthOf(a_player) : 0.0f; }
+
+	bool ViewFromBehind()
+	{
+		const auto camera = RE::PlayerCamera::GetSingleton();
+		if (!camera || !camera->QCameraEquals(RE::CameraStates::kFirstPerson)) {
+			return false;
+		}
+		ThirdPerson(camera);
+		return true;
+	}
+
+	void ViewBack(RE::PlayerCharacter* a_player)
+	{
+		const auto camera = RE::PlayerCamera::GetSingleton();
+		if (camera && a_player && !Downed::IsDown() && !a_player->IsDead(false) && camera->QCameraEquals(RE::CameraStates::k3rdPerson)) {
+			FirstPerson(camera);
+		}
+	}
+
 	std::string Describe()
 	{
-		return std::format("together: in={} asking={} asked={} pose={} figures={} begun={} last end='{}'", own ? static_cast<int>(own->with.kind) : 0,
+		return Emotes::Describe() + " " + std::format("together: in={} asking={} asked={} pose={} figures={} begun={} last end='{}'", own ? static_cast<int>(own->with.kind) : 0,
 			view.Asking().has_value(), view.AskedBy() != nullptr, own ? static_cast<int>(own->pose) : 0, shown.size(), begun, lastEnd);
 	}
 }

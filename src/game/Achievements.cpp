@@ -1,5 +1,6 @@
 #include "game/Achievements.h"
 
+#include "Config.h"
 #include "game/AchievementGate.h"
 #include "game/WorldSync.h"
 #include "steam/SteamApi.h"
@@ -128,6 +129,14 @@ namespace Achievements
 					a_ret = nullptr;
 					return true;
 				}
+			}
+			// A test drives the story by the developer's channel, on whoever's Steam account is signed in: nothing it does earns
+			// one (a test's quest once did, for good).
+			if (Config::Get().devChannel) {
+				++dropped;
+				REX::INFO("Achievements: Game.AddAchievement from {}: dropped (the developer's channel is on: a test earns none)", caller.empty() ? "no script frame" : caller);
+				a_ret = nullptr;
+				return true;
 			}
 			++passed;
 			REX::INFO("Achievements: Game.AddAchievement from {}: {}", caller.empty() ? "no script frame" : caller,

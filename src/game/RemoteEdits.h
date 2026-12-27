@@ -117,7 +117,10 @@ namespace RemoteEdits
 	// A friend's companion is moved to where their game says it is (from a cell we haven't loaded, or after
 	// its owner's copy ran off) only while that is beside the friend's own stand-in: a companion follows its
 	// player. Its uniqueness is no reason to leave it behind (every vanilla companion is unique).
-	constexpr float OWNER_NEAR = 1500.0f;
+	// Any other NPC too, and a game runs one it has loaded, two cells away at most. At 1500 a settler the host ran from
+	// the other end of Sanctuary was in the joiner's game nowhere at all (Mama Murphy, 2026-12-26: 2561 units from the
+	// host, "not beside", while the joiner stood there).
+	constexpr float OWNER_NEAR = 8192.0f;
 
 	constexpr bool OwnerNear(float a_distance)
 	{

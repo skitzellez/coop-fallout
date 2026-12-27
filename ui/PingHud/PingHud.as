@@ -18,6 +18,7 @@ package
 		private static const LOOT:int = 1;
 		private static const ENEMY:int = 2;
 		private static const GOING:int = 3;
+		private static const WORDS:int = 4;  // no ping: a friend's name over their mark on the compass, its top at the spot
 
 		private static const DARK:uint = 0x101010;
 		private static const OUTLINE:Number = 6;  // the dark line under the colored one, so a mark stands out on anything
@@ -82,9 +83,15 @@ package
 			if (a_mark.name != "r" + reading) {  // drawn afresh only when it looks different
 				a_mark.name = "r" + reading;
 				icon.graphics.clear();
-				DrawIcon(icon.graphics, reading, DARK, OUTLINE);
-				DrawIcon(icon.graphics, reading, ColorOf(reading), LINE);
-				DrawPointer(pointer.graphics, ColorOf(reading));
+				pointer.graphics.clear();
+				if (reading != WORDS) {
+					DrawIcon(icon.graphics, reading, DARK, OUTLINE);
+					DrawIcon(icon.graphics, reading, ColorOf(reading), LINE);
+					DrawPointer(pointer.graphics, ColorOf(reading));
+				}
+				for each (var name:String in [ "shadow", "text" ]) {
+					a_mark.getChildByName(name).y = (reading == WORDS ? 0 : TEXT_Y) + (name == "shadow" ? 1 : 0);
+				}
 			}
 			a_mark.x = Number(a_values[a_at + 2]);
 			a_mark.y = Number(a_values[a_at + 3]);
@@ -100,7 +107,6 @@ package
 			if (a_field.text != a_text) {
 				a_field.text = a_text;
 				a_field.x = -a_field.width / 2 + a_offset;
-				a_field.y = TEXT_Y + a_offset;
 			}
 		}
 

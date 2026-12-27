@@ -10,7 +10,11 @@
 #include "game/PlacedScenes.h"
 #include "game/Puppets.h"
 #include "game/QuestSync.h"
+#include "game/RemoteEdits.h"
+#include "game/RemotePlayers.h"
+#include "game/SaveGuard.h"
 #include "game/SceneClaim.h"
+#include "game/SceneLeft.h"
 #include "game/StalledDialogue.h"
 #include "game/Story.h"
 #include "game/StrandedDialogue.h"
@@ -96,8 +100,41 @@ namespace Dialogue
 		constexpr auto      SCENE_LOOK = std::chrono::milliseconds(100);
 		std::uint32_t       foreignStopped = 0;  // scenes stopped here
 		ForeignScene::Talk  talk;
+		// The scene a friend's stage started here with our player in it, once nobody of it is by them (SceneLeft.h).
+		SceneLeft::Watch  left;
+		Clock::time_point leftLooked{};
+		std::uint32_t     leftStopped = 0, leftReplayed = 0;
+		SceneLeft::Facts  leftFacts;  // the last look's, for Describe
+		std::uint32_t     leftBy = 0;  // who of it is by our player
 		std::uint32_t       activatedRef = 0;  // what our player activated last, and when
 		Clock::time_point   activatedAt{};
+
+		std::uint32_t       standScene = 0;  // the scene our player was in at the last look, and since when
+		Clock::time_point   standSince{};
+		std::uint32_t       playedHere = 0;  // scenes of another game's NPCs our player stood by, played here (said once each)
+		std::uint32_t       saidScene = 0;
+
+		// How far the nearest friend stands from the NPC, by their game's word.
+		float NearestFriend(const RE::Actor* a_actor)
+		{
+			const auto cell = a_actor->GetParentCell();
+			if (!cell) {
+				return ForeignScene::FAR;
+			}
+			const auto&             pos = a_actor->data.location;
+			const auto              world = cell->IsInterior() ? nullptr : cell->worldSpace;
+			const RemoteEdits::Spot at{ cell->IsInterior() ? cell->GetFormID() : 0, world ? world->GetFormID() : 0, pos.x, pos.y, pos.z };
+			float      nearest = ForeignScene::FAR;
+			for (const auto& one : RemotePlayers::List()) {
+				if (one.state) {
+					const auto spot = RemoteEdits::SpotOf(*one.state);
+					if (RemoteEdits::SameSpace(spot, at)) {
+						nearest = std::min(nearest, RemoteEdits::Distance(spot, at));
+					}
+				}
+			}
+			return nearest;
+		}
 
 		ForeignScene::Facts LookAtScene()
 		{
@@ -112,9 +149,17 @@ namespace Dialogue
 			facts.talking = talk.Update(facts.menu, activated);
 			const auto scene = PlayerScene();
 			if (!scene) {
+				standScene = 0;
 				return facts;
 			}
 			facts.scene = scene->GetFormID();
+			if (facts.scene != standScene) {
+				standScene = facts.scene;
+				standSince = Clock::now();
+			}
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto quest = scene->parentQuest ? scene->parentQuest->GetFormID() : 0;
+			const auto moved = QuestSync::FriendMovedAt(quest);
 			facts.shared = scene->parentQuest && QuestSync::SharesHere(scene->parentQuest);
 			const auto lists = RE::ProcessLists::GetSingleton();
 			if (!facts.shared || facts.talking || !lists) {
@@ -137,6 +182,17 @@ namespace Dialogue
 					facts.ourNpcs = true;
 				} else {
 					facts.foreignNpcs = true;
+					const ForeignScene::Stand stand{ .ours = actor->data.location.GetDistance(player->data.location), .theirs = NearestFriend(actor),
+						.theirsTalking = NpcSync::PeerTalksTo(session), .movedOn = moved && *moved > standSince, .sessions = facts.scene == QuestSync::SessionScene() };
+					const bool plays = ForeignScene::OursToPlay(stand);
+					facts.oursToPlay = facts.oursToPlay || plays;
+					facts.beside = facts.beside || (stand.ours <= ForeignScene::BESIDE && !stand.theirsTalking && !stand.movedOn);
+					if (plays && saidScene != facts.scene) {
+						saidScene = facts.scene;
+						++playedHere;
+						REX::INFO("Dialogue: scene {:08X} of quest {:08X} is ours to play: our player stands by {:08X} ({:.0f} units, the nearest friend {}), which player {}'s game ran", facts.scene, quest, id,
+							stand.ours, stand.theirs == ForeignScene::FAR ? std::string("elsewhere") : std::format("{:.0f}", stand.theirs), owner);
+					}
 				}
 			}
 			return facts;
@@ -180,6 +236,56 @@ namespace Dialogue
 				End(true);
 			}
 			Papyrus::CallMethod(scene, "Scene", "Stop", true);
+		}
+
+		bool InDialogue();
+
+		// Stops the scene a friend's stage left our player standing in (SceneLeft.h), and plays the E it swallowed again.
+		void StopLeftScene()
+		{
+			const auto now = Clock::now();
+			if (now - leftLooked < SCENE_LOOK) {
+				return;
+			}
+			leftLooked = now;
+			const auto        player = RE::PlayerCharacter::GetSingleton();
+			const auto        scene = PlayerScene();
+			const auto        sessions = QuestSync::SessionScene();
+			SceneLeft::Facts  facts;
+			facts.scene = scene && scene->parentQuest && !Story::InOpening() && QuestSync::SharesHere(scene->parentQuest) ? scene->GetFormID() : 0;
+			if (facts.scene) {
+				facts.whose = facts.scene == sessions ? SceneLeft::Whose::kSession : QuestSync::FriendMoved(scene->parentQuest->GetFormID()) ? SceneLeft::Whose::kFriends : SceneLeft::Whose::kOurs;
+			}
+			facts.menu = OpenMenus::Open(OpenMenus::Menu::kDialogue) || InDialogue();
+			facts.paused = Hud::LoadingScreenUp() || !Hud::IsSettled() || GameStop::Now();
+			if (const auto lists = facts.scene ? RE::ProcessLists::GetSingleton() : nullptr) {
+				facts.people = std::ranges::any_of(lists->highActorHandles, [&](const auto& a_handle) {
+					const auto actor = a_handle.get();
+					const bool by = actor && !actor->IsPlayerRef() && !actor->IsDead(false) && actor->GetCurrentScene() == scene &&
+					       actor->data.location.GetDistance(player->data.location) <= SceneLeft::NEAR;
+					leftBy = by ? actor->GetFormID() : 0;
+					return by;
+				});
+			}
+			leftFacts = facts;
+			if (left.Update(facts, now)) {
+				++leftStopped;
+				const auto quest = scene->parentQuest ? scene->parentQuest->GetFormID() : 0;
+				REX::INFO("Dialogue: stopping scene {:08X} of quest {:08X} here: it holds our player, who has come to it by a friend's stages, and {} (stop {} of {}); no NPC talks to a player in a scene",
+					scene->GetFormID(), quest, facts.people ? "they talk to somebody else" : "nobody of it is by them", left.Tries(), SceneLeft::MAX_TRIES);
+				if (quest) {
+					guard.Stopped(quest, now);  // a stage the stopped scene's end sets is not our player's progress
+				}
+				Papyrus::CallMethod(scene, "Scene", "Stop", true);
+			}
+			if (const auto npc = left.TakeAgain(player && !scene && !facts.menu && !facts.paused, now)) {
+				const auto actor = SaveGuard::LookUp<RE::Actor>(npc);
+				if (actor && !actor->IsDeleted() && !actor->IsDead(false) && !actor->IsInCombat() && actor->data.location.GetDistance(player->data.location) <= 300.0f) {
+					++leftReplayed;
+					REX::INFO("Dialogue: our E on {:08X}, which that scene swallowed, is played again", npc);
+					actor->ActivateRef(player, nullptr, 1, false, false, false);
+				}
+			}
 		}
 
 		// The engine's own test: menuOpen, or the camera in its dialogue state. It reads the MenuTopicManager
@@ -467,6 +573,12 @@ namespace Dialogue
 	{
 		activatedRef = a_ref;
 		activatedAt = Clock::now();
+		if (const auto scene = PlayerScene()) {
+			const auto actor = SaveGuard::LookUp<RE::Actor>(a_ref);
+			if (actor && !actor->IsDead(false) && !Puppets::IsPuppet(actor) && actor->GetCurrentScene() != scene) {
+				left.Pressed(a_ref, activatedAt);
+			}
+		}
 	}
 
 	bool ForeignTalk()
@@ -488,6 +600,12 @@ namespace Dialogue
 		case Hold::kScene:
 			{
 				const auto now = Clock::now();
+				const auto player = RE::PlayerCharacter::GetSingleton();
+				if (const auto actor = a_ref->As<RE::Actor>(); actor && player && !OpenMenus::Open(OpenMenus::Menu::kDialogue) && NpcSync::Owner(NpcSync::SessionId(actor->GetFormID())) == NpcSync::LocalPlayer() &&
+					QuestSync::SharesHere(actor->GetCurrentScene() ? actor->GetCurrentScene()->parentQuest : nullptr) &&
+					ForeignScene::YieldsTo(actor->data.location.GetDistance(player->data.location), NearestFriend(actor))) {
+					return false;  // a friend stands by it: the talk is theirs to have (ForeignScene.h)
+				}
 				if (sceneClaim.KeepsClaim(now)) {
 					return true;
 				}
@@ -517,7 +635,7 @@ namespace Dialogue
 		// playing it, and its people are theirs to run; claimed for it, Codsworth would be taken from the friend
 		// mid-search. The friend's later stages end it here.
 		const auto scene = PlayerScene();
-		if (!scene || scene->GetFormID() == QuestSync::SessionScene() || a_ref->GetCurrentScene() != scene) {
+		if (!scene || (scene->GetFormID() == QuestSync::SessionScene() && !SceneNow(Clock::now()).oursToPlay) || a_ref->GetCurrentScene() != scene) {
 			return Hold::kNone;
 		}
 		// Not a scene another game's NPCs play, which is stopped here and whose NPCs stay theirs (ForeignScene.h).
@@ -538,6 +656,7 @@ namespace Dialogue
 	void Frame()
 	{
 		StopForeignScene();
+		StopLeftScene();
 		const auto playerScene = PlayerScene();  // how long it keeps a claim on its NPCs (HoldsForClaim)
 		sceneClaim.Frame(playerScene ? playerScene->GetFormID() : 0, OpenMenus::Open(OpenMenus::Menu::kDialogue), Clock::now());
 		const auto topics = TopicManager();
@@ -637,8 +756,9 @@ namespace Dialogue
 		const auto topics = TopicManager();
 		// stalled: conversations ended for holding our player with input off and nothing moving (StalledDialogue.h)/their scenes
 		// stopped too, and how long the open one has stood still (s). endedEngineWay: forced ends made through the game's own SpeakerShutMenu; sceneClaimsCapped: scenes whose claim on their NPCs ran out (SceneClaim.h).
-		return std::format("dialogue: open={} ended={} foreignScenes={} stalled={}/{} stillFor={:.0f} endedEngineWay={} sceneClaimsCapped={}", topics && topics->menuOpen, ended,
-			foreignStopped, stall.Total(), stallScenesStopped, std::chrono::duration<float>(stall.Stalled()).count(), endedEngineWay, sceneClaimsCapped) +
+		return std::format("dialogue: open={} ended={} foreignScenes={} playedHere={} stalled={}/{} stillFor={:.0f} endedEngineWay={} sceneClaimsCapped={} leftScenes={}/{} left[scene={:08X} whose={} menu={} by={:08X} paused={}]", topics && topics->menuOpen, ended,
+			foreignStopped, playedHere, stall.Total(), stallScenesStopped, std::chrono::duration<float>(stall.Stalled()).count(), endedEngineWay, sceneClaimsCapped, leftStopped, leftReplayed,
+			leftFacts.scene, std::to_underlying(leftFacts.whose), leftFacts.menu, leftFacts.people ? leftBy : 0, leftFacts.paused) +
 		       (topics && topics->menuOpen ? " gates: " + Gates(topics, PlayerScene()) : "");
 	}
 }

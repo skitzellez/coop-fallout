@@ -35,8 +35,10 @@
 #include "game/QuestRewards.h"
 #include "game/QuestSync.h"
 #include "game/RemotePlayers.h"
+#include "game/Rides.h"
 #include "game/RollHook.h"
 #include "game/StageRules.h"
+#include "game/Seats.h"
 #include "game/StandInSeat.h"
 #include "game/Story.h"
 #include "game/Together.h"
@@ -148,6 +150,7 @@ namespace Party
 		float                catchUpNotice = 0.0f;
 		Clock::time_point    catchUpNoticeAt{};
 
+		TeleportRules::StoryFollow     storyFollow;  // the friend a quest's stage took somewhere: followed in Survival too
 		std::uint32_t                  teleportTarget = 0;
 		std::optional<PendingTeleport> pendingTeleport;
 		std::optional<Arrival>         arrival;
@@ -661,45 +664,6 @@ namespace Party
 			return last;
 		}
 
-		// The furniture our player uses, as StandInSeat::Tell takes it.
-		StandInSeat::Own OwnSeatOf(RE::PlayerCharacter* a_player, bool a_powerArmor)
-		{
-			StandInSeat::Own own{ .sitState = static_cast<std::int32_t>(a_player->DoGetSitSleepState()), .powerArmor = a_powerArmor };
-			const auto       middle = a_player->currentProcess ? a_player->currentProcess->middleHigh : nullptr;
-			const auto       seat = middle ? middle->occupiedFurniture.get() : nullptr;
-			if (!seat || seat->IsDeleted()) {
-				return own;
-			}
-			const auto base = seat->GetObjectReference();
-			const auto type = base ? base->GetFormType() : RE::ENUM_FORM_ID::kNONE;
-			// A terminal (BGSTerminal) is furniture too.
-			const auto furniture = type == RE::ENUM_FORM_ID::kFURN || type == RE::ENUM_FORM_ID::kTERM ? static_cast<const RE::TESFurniture*>(base) : nullptr;
-			own.found = true;
-			own.actor = seat->As<RE::Actor>() != nullptr;
-			own.furniture = furniture != nullptr;
-			own.frame = Equipment::IsPowerArmorFrame(base);
-			own.station = furniture && furniture->wbData.type == RE::WorkbenchData::Type::kPowerArmor;
-			own.workplace = type == RE::ENUM_FORM_ID::kTERM || (furniture && furniture->wbData.type != RE::WorkbenchData::Type::kNone);
-			// Work furniture (a water pump, a vault door's console) takes no stand-in: a friend there is followed, standing.
-			if (const auto keywords = furniture ? base->As<RE::BGSKeywordForm>() : nullptr) {
-				bool work = false;
-				bool relaxation = false;
-				for (std::uint32_t i = 0; i < keywords->GetNumKeywords(); ++i) {
-					const auto             keyword = keywords->GetKeywordAt(i).value_or(nullptr);
-					const std::string_view name = keyword && keyword->formEditorID.c_str() ? keyword->formEditorID.c_str() : "";
-					work = work || name == StandInSeat::WORK_CLASS;
-					relaxation = relaxation || name == StandInSeat::RELAXATION_CLASS;
-				}
-				own.work = StandInSeat::WorkOnly(work, relaxation);
-			}
-			own.ref = seat->GetFormID();
-			own.base = base ? base->GetFormID() : 0;
-			own.x = seat->data.location.x;
-			own.y = seat->data.location.y;
-			own.z = seat->data.location.z;
-			return own;
-		}
-
 		std::optional<Protocol::PlayerStatus> SampleStatus()
 		{
 			const auto player = Player();
@@ -774,7 +738,7 @@ namespace Party
 			// Whether we lend our own frames to friends who ask (bLendPowerArmor).
 			status.lends = Config::Get().lendPowerArmor;
 			// The chair, bed, workbench or terminal we use: friends put our stand-in in the same one (not a frame: above).
-			status.seat = StandInSeat::Tell(OwnSeatOf(player, status.powerArmor));
+			status.seat = StandInSeat::Tell(Seats::OwnOf(player, status.powerArmor));
 			if (wear.unknown) {
 				REX::WARN("Party: in power armor for a second and what we sit in ({:08X}) is no frame; friends are told we are in power armor with no frame, and see our pieces with no frame copy", wear.seat);
 			}
@@ -1218,8 +1182,10 @@ namespace Party
 				pendingTeleport.reset();
 				return;
 			}
+			Rides::GetOurPlayerOff();  // boarded meanwhile: the seat's controller would put them back on it
 			player->SetPosition(to, true);
 			arrival = Arrival{ pendingTeleport->playerId, a_now };
+			storyFollow.Done(pendingTeleport->playerId);
 			REX::INFO("Party: arrived beside player {} at {}", pendingTeleport->playerId, Where(to));
 			pendingTeleport.reset();
 			landing.Begin(a_now, true);
@@ -1232,8 +1198,8 @@ namespace Party
 
 		// Why the player can't teleport right now (the key of the text saying so; "" = they can). Teleporting out of a
 		// conversation, a scene or furniture (a workbench, a vertibird seat) can leave a quest
-		// stuck, and Survival has no fast travel.
-		std::string TeleportBlocked(RE::PlayerCharacter* a_player)
+		// stuck, and Survival has no fast travel (but the way after a friend a quest took somewhere: TeleportRules::StoryFollow).
+		std::string TeleportBlocked(RE::PlayerCharacter* a_player, std::uint32_t a_target)
 		{
 			if (Story::InOpening()) {
 				return Story::Why() == Story::Opening::kUnnamed ? "party.cant_teleport_unnamed" : "party.cant_teleport_opening";
@@ -1253,7 +1219,7 @@ namespace Party
 			if (static_cast<int>(a_player->DoGetSitSleepState()) != 0) {
 				return "party.cant_teleport_busy";
 			}
-			if (a_player->GetDifficultyLevel() >= RE::DifficultyLevel::kSurvival) {
+			if (a_player->GetDifficultyLevel() >= RE::DifficultyLevel::kSurvival && !storyFollow.Allows(a_target, Clock::now())) {
 				return "party.cant_teleport_survival";
 			}
 			return {};
@@ -1404,7 +1370,7 @@ namespace Party
 				// Holding the teleport key goes to them.
 				teleportTarget = a_status.playerId;
 				const auto target = FindPlayer(a_status.playerId);
-				const auto where = target && target->state ? DistanceTo(target->state->cell, target->state->worldspace, target->state->x, target->state->y) : std::string{};
+				const auto where = Rides::RidesWithUs(a_status.playerId) ? Text::Get("player.right_here") : target && target->state ? DistanceTo(target->state->cell, target->state->worldspace, target->state->x, target->state->y) : std::string{};
 				REX::INFO("Party: player {} is down", a_status.playerId);
 				Hud::Notify(where.empty() ? Text::Format("party.friend_down_far", { { "player", name }, { "key", KeyName(Config::Get().keyTeleport) } }) :
 				                            Text::Format("party.friend_down_near", { { "player", name }, { "where", where } }));
@@ -1554,6 +1520,7 @@ namespace Party
 		NpcSync::OnPeerGone(a_id);
 		Downed::OnPlayerLeft(a_id);
 		pings.Forget(a_id);
+		storyFollow.Done(a_id);
 		if (teleportTarget == a_id) {
 			teleportTarget = 0;
 		}
@@ -1632,7 +1599,7 @@ namespace Party
 	std::string TeleportProblem()
 	{
 		const auto player = Player();
-		const auto reason = player ? TeleportBlocked(player) : std::string{};
+		const auto reason = player ? TeleportBlocked(player, teleportTarget) : std::string{};
 		return reason.empty() ? std::string{} : Text::Get(reason);
 	}
 
@@ -1658,7 +1625,7 @@ namespace Party
 		if (!player || player->IsDead(false)) {
 			return;
 		}
-		if (const auto reason = TeleportBlocked(player); !reason.empty()) {
+		if (const auto reason = TeleportBlocked(player, target->id); !reason.empty()) {
 			REX::INFO("Party: can't teleport to player {}: {}", target->id, Text::GetEnglish(reason));
 			Hud::Notify(Text::Get(reason));
 			return;
@@ -1702,7 +1669,7 @@ namespace Party
 	{
 		const auto player = Player();
 		// Survival has no fast travel, but this is no travel of the player's choosing: they were down.
-		const auto reason = player ? TeleportBlocked(player) : std::string{};
+		const auto reason = player ? TeleportBlocked(player, 0) : std::string{};
 		if (!player || (!reason.empty() && reason != "party.cant_teleport_survival")) {
 			REX::INFO("Party: not to {} yet: {}", a_name, reason);
 			return false;
@@ -1734,10 +1701,14 @@ namespace Party
 			if (sameSpace && (a_cell != 0 || !TeleportRules::NeedsLoad(from.x, from.y, position.x, position.y))) {
 				const bool travel = AutoSaveRules::TeleportIsTravel(true, a_cell != 0, from.GetDistance(position));
 				FadeWatch::Arm("moved the player to a friend");
+				// SetPosition (+C60B50, ID 2229706) leaves a rider in a vertibird's seat, whose controller would have them back on it in
+				// the next frame. So does the engine's own travel, by the coc or cow below (Rides::WeTravel).
+				Rides::GetOurPlayerOff();
 				player->SetPosition(position, true);
 				landing.Begin(Clock::now(), travel);
 				fallLogged = false;
 				arrival = Arrival{ a_id, Clock::now() };
+				storyFollow.Done(a_id);
 				REX::INFO("Party: teleported to player {}, from {} to {}", a_id, Where(from), Where(position));
 				Hud::Notify(Text::Format("party.teleported", { { "player", a_name } }));
 				return true;
@@ -1751,6 +1722,7 @@ namespace Party
 				}
 				FadeWatch::Arm("teleported the player to a friend");
 				RemotePlayers::DespawnAll();
+				Rides::WeTravel();
 				ConsoleQueue::Run(std::format("coc {}", editorId));
 			} else if (const auto world = RE::TESForm::GetFormByID<RE::TESWorldSpace>(a_worldspace)) {
 				const std::string editorId = world->GetFormEditorID();
@@ -1764,6 +1736,7 @@ namespace Party
 				}
 				FadeWatch::Arm("teleported the player to a friend");
 				RemotePlayers::DespawnAll();
+				Rides::WeTravel();
 				ConsoleQueue::Run(std::format("cow {} {} {}", editorId, TeleportRules::GridOf(position.x), TeleportRules::GridOf(position.y)));
 			} else {
 				REX::INFO("Party: can't teleport to player {}: no cell {:08X} or worldspace {:08X} here", a_id, a_cell, a_worldspace);
@@ -1781,11 +1754,12 @@ namespace Party
 	{
 		// Holding the teleport key goes to them, as for a friend who is down.
 		teleportTarget = a_id;
+		storyFollow.Offer(a_id, Clock::now());
 		const auto player = Player();
 		if (!player) {
 			return {};
 		}
-		if (const auto reason = TeleportBlocked(player); !reason.empty()) {
+		if (const auto reason = TeleportBlocked(player, a_id); !reason.empty()) {
 			return Text::Get(reason);
 		}
 		if (const auto target = FindPlayer(a_id); target && target->unreachable) {
@@ -1930,6 +1904,7 @@ namespace Party
 		landing.Cancel();  // the teleport was in the game left behind: no autosave of the one just loaded
 		pendingTeleport.reset();  // and no move into the one just loaded
 		arrival.reset();
+		storyFollow.Reset();
 	}
 
 	void Reset()

@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <unordered_map>
 
@@ -26,6 +27,15 @@
 // closed, and its NPCs are not claimed. A conversation of ours is one our player started: the dialogue menu opened with
 // our player's activation of its speaker just before (Talk). A scene with one of our NPCs in it, or one our player's talk
 // is part of, stays.
+//
+// Which game runs the NPC says little about who plays, though: it is often the host's for no reason but that the host's game
+// had it first. A friend who walked up to Sturges as he waited to thank them for the water had his greeting stopped as the
+// host's, who was across the settlement and never came to it; the stopped scene's end set the quest's next stage in the
+// friend's game alone, and from there he had nothing to say to them ("Sturges would only talk to me", 2026-12-26). So the
+// player who stands by the NPC plays (OursToPlay): no friend in a conversation with it, none nearer, and no friend's stage
+// of the quest since the scene began (the conversation already had). Its NPCs are claimed then as any scene's of ours are,
+// and the game whose player stands off gives them up (YieldsTo). Beside it with a friend as near, the scene is let stand a
+// while (PATIENCE): the first to press E has the talk.
 namespace ForeignScene
 {
 	using Clock = std::chrono::steady_clock;
@@ -37,6 +47,36 @@ namespace ForeignScene
 	inline constexpr auto RETRY = std::chrono::seconds(5);
 	inline constexpr int  MAX_TRIES = 3;
 
+	inline constexpr float BESIDE = 700.0f;   // a player this near an NPC stands with it
+	inline constexpr float MARGIN = 150.0f;   // nearer by less is as near
+	inline constexpr float AWAY = 1500.0f;    // a friend this far does not play the scene their stage started
+	inline constexpr auto  PATIENCE = std::chrono::seconds(20);
+
+	// Who stands by an NPC of the scene another game runs. Distances to it, FAR for a player in another place or not heard.
+	inline constexpr float FAR = std::numeric_limits<float>::max();
+	struct Stand
+	{
+		float ours = FAR;
+		float theirs = FAR;             // the nearest friend's
+		bool  theirsTalking = false;    // a friend is in a conversation with it
+		bool  movedOn = false;          // a friend's stage of the quest came after the scene began here
+		bool  sessions = false;         // a friend's stage started the scene here (SceneHold): theirs, unless they are away
+	};
+
+	constexpr bool OursToPlay(const Stand& a_stand)
+	{
+		if (a_stand.theirsTalking || a_stand.movedOn || a_stand.ours > BESIDE) {
+			return false;
+		}
+		return a_stand.sessions ? a_stand.theirs > AWAY : a_stand.theirs > a_stand.ours + MARGIN;
+	}
+
+	// The other side: whether our game stops claiming an NPC for a scene of ours, for a friend who stands by it.
+	constexpr bool YieldsTo(float a_ours, float a_theirs)
+	{
+		return a_theirs <= BESIDE && a_ours > a_theirs + MARGIN;
+	}
+
 	// The scene our player is in, as the game shows it at a look.
 	struct Facts
 	{
@@ -45,6 +85,8 @@ namespace ForeignScene
 		bool          menu = false;         // the dialogue menu is open, whoever started it
 		bool          shared = false;       // its quest is one the session shares
 		bool          foreignNpcs = false;  // an NPC in it is run by another game
+		bool          oursToPlay = false;   // our player stands by the one of them another game runs (OursToPlay)
+		bool          beside = false;       // ... or as near as a friend who has not begun the talk (PATIENCE)
 		bool          ourNpcs = false;      // an NPC in it is run by ours (or by none yet, or is a town scene's of ours)
 	};
 
@@ -78,7 +120,7 @@ namespace ForeignScene
 	// Whether the scene is another game's to play (the facts alone, no wait).
 	constexpr bool IsForeign(const Facts& a_facts)
 	{
-		return a_facts.scene != 0 && !a_facts.talking && a_facts.shared && a_facts.foreignNpcs && !a_facts.ourNpcs;
+		return a_facts.scene != 0 && !a_facts.talking && a_facts.shared && a_facts.foreignNpcs && !a_facts.ourNpcs && !a_facts.oursToPlay;
 	}
 
 	enum class Verdict
@@ -132,7 +174,7 @@ namespace ForeignScene
 				tries = 0;
 				lastTry = {};
 			}
-			if (a_now - since < GRACE) {
+			if (a_now - since < (a_facts.beside ? std::chrono::milliseconds(PATIENCE) : GRACE)) {
 				return Verdict::kWait;
 			}
 			if (tries >= MAX_TRIES || (tries > 0 && a_now - lastTry < RETRY)) {

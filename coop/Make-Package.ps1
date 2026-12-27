@@ -10,7 +10,7 @@ Copy-Item "$root\build\windows\x64\releasedbg\F4Multiplayer.dll" $plugins
 Copy-Item "$root\dist\lang\*.txt" "$plugins\F4Multiplayer\lang"
 Copy-Item "$root\dist\CoopRules\*.txt" "$plugins\F4Multiplayer\CoopRules" -ErrorAction SilentlyContinue
 Copy-Item "$root\dist\about.txt" "$plugins\F4Multiplayer"
-Copy-Item "$root\dist\RELEASE-0.38.0.md" "$plugins\F4Multiplayer\release-notes.md"
+Copy-Item "$root\dist\RELEASE-0.40.2.md" "$plugins\F4Multiplayer\release-notes.md"
 Copy-Item "$root\dist\data\*" (Join-Path $Out 'files\Data') -Recurse -Force  # the snow's flakes
 foreach ($m in 'MPMenu', 'PingHud', 'TalkHud', 'HealthHud') { Copy-Item "$root\dist\movies\$m.swf" $movies }
 foreach ($s in 'Common.ps1', 'Install.ps1', 'Play.ps1', 'Update.ps1', 'SplitScreen.ps1') { Copy-Item "$PSScriptRoot\$s" "$Out\tools" }

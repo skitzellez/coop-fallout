@@ -125,7 +125,7 @@ namespace QuickSlots
 
 	bool Install()
 	{
-		const std::array sites{ HANDLE_EVENT.address() + HANDLE_EVENT_USES, MENU_CALL.address() + MENU_CALL_USES };
+		const std::array sites{ HookChain::Site(HANDLE_EVENT.id(), HANDLE_EVENT_USES, USE_QUICKKEY.address()), HookChain::Site(MENU_CALL.id(), MENU_CALL_USES, USE_QUICKKEY.address()) };
 		std::array<HookChain::Found, sites.size()> found{};
 		for (std::size_t i = 0; i < sites.size(); ++i) {
 			found[i] = HookChain::AtCall(sites[i], USE_QUICKKEY.address());

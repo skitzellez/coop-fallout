@@ -346,8 +346,18 @@ TEST("text: every English key is unique and gives the literal the mod showed bef
 		{ "host.err_opening_unnamed", {}, "you can host once your new character has a name" },
 		{ "host.err_port", { { "port", 7779 } }, "could not host on port 7779" },
 		{ "host.err_allowed", {}, "none of the allowed addresses (sAllowedAddresses in F4Multiplayer.ini) can be read: correct them, or leave the setting empty to let every address join" },
+		{ "back.ask", {}, "This is an earlier save. Your shared world has moved on since then. Carry on with the shared world as it is now, or go back to how it was at this save? Your friends keep what they have and what they put away." },
+		{ "back.ask_pieces", { { "n", 3 } }, "3 of the pieces built at your settlements since then will be gone." },
+		{ "back.carry_on", {}, "Carry on" },
+		{ "back.go_back", {}, "Go back" },
+		{ "back.done", {}, "Multiplayer: the shared world is back at this save" },
+		{ "back.failed", {}, "Multiplayer: the shared world could not go back to this save, so it carries on as it is" },
+		{ "back.no_answer", {}, "Multiplayer: no answer, so the shared world carries on as it is" },
+		{ "back.late", {}, "Multiplayer: too late to go back, the shared world carries on. Load the save again to be asked again." },
+		{ "host.err_back", {}, "the shared world is still being put back, it tries again in a moment" },
 		{ "world.history_full", { { "percent", 85 } }, "Multiplayer: the session's shared history is 85% full; loot and kill sharing stop at 100%. The host can start a fresh session by removing the session file (see the docs)" },
 		{ "reject.not_client", {}, "Not an F4Multiplayer client" },
+		{ "reject.game_version", { { "session", "1.11.240" }, { "you", "1.11.191" } }, "This session plays Fallout 4 1.11.240 and you have 1.11.191. Everyone needs the same version of the game." },
 		{ "reject.version_older", { { "host", "0.22" }, { "you", "0.23.1" } }, "The host has F4Multiplayer 0.22 and you have 0.23.1. Both players need the same version: the host should update to the latest from the Nexus Files tab, and remove or disable the old copy in the mod manager or Data\\F4SE\\Plugins." },
 		{ "reject.version_older_unknown", { { "you", "0.23.1" } }, "The host has an older F4Multiplayer than your 0.23.1. Both players need the same version: the host should update to the latest from the Nexus Files tab, and remove or disable the old copy in the mod manager or Data\\F4SE\\Plugins." },
 		{ "reject.version_newer", { { "host", "0.24.0" }, { "you", "0.23.1" } }, "The host has F4Multiplayer 0.24.0 and you have 0.23.1. Both players need the same version: update to the latest from the Nexus Files tab, and remove or disable the old copy in the mod manager or Data\\F4SE\\Plugins." },
@@ -436,6 +446,19 @@ TEST("text: every English key is unique and gives the literal the mod showed bef
 		{ "together.no", {}, "Not now" },
 		{ "together.let_go", {}, "Let go" },
 		{ "together.someone", {}, "A friend" },
+		{ "emote.more", {}, "More emotes" },
+		{ "emote.what", { { "key", "H" } }, "Moving ends a pose. So does H." },
+		{ "emote.stop", {}, "Stop" },
+		{ "emote.salute", {}, "Salute" },
+		{ "emote.nod", {}, "Nod" },
+		{ "emote.shake", {}, "Shake your head" },
+		{ "emote.boo", {}, "Boo" },
+		{ "emote.winner", {}, "Victory" },
+		{ "emote.sit", {}, "Sit on the ground" },
+		{ "emote.push_ups", {}, "Push-ups" },
+		{ "emote.pray", {}, "Kneel and pray" },
+		{ "emote.hands_up", {}, "Hands up" },
+		{ "emote.cower", {}, "Cower" },
 		{ "party.friends_frame", { { "player", "Sam" } }, "This is Sam's power armor. Once it is parked you can get in to borrow it, but its pieces stay theirs." },
 		{ "party.frame_asking", { { "player", "Sam" } }, "Asking Sam to lend you their power armor..." },
 		{ "party.frame_lent", { { "player", "Sam" } }, "Sam lent you their power armor. Press again to get in." },
@@ -459,6 +482,10 @@ TEST("text: every English key is unique and gives the literal the mod showed bef
 		{ "compass.orange_square", {}, "orange square" },
 		{ "compass.pink_diamond", {}, "pink diamond" },
 		{ "compass.purple_triangle", {}, "purple triangle" },
+		{ "compass.friend", { { "name", "Sam" }, { "m", 120 } }, "Sam  120 m" },
+		{ "compass.friend_inside", { { "name", "Sam" }, { "m", 85 } }, "Sam  Inside, 85 m" },
+		{ "compass.friend_outside", { { "name", "Sam" }, { "m", 12 } }, "Sam  Outside, 12 m" },
+		{ "compass.friend_down", { { "name", "Sam" }, { "m", 35 } }, "Sam  DOWN, 35 m" },
 		{ "conversation.line", { { "speaker", "Preston" }, { "line", "Another settlement needs our help." } }, "Preston: Another settlement needs our help." },
 		{ "conversation.someone", {}, "Someone" },
 		{ "steam.status_hosting", {}, "Hosting Fallout 4 co-op" },
@@ -576,6 +603,7 @@ TEST("text: every English key is unique and gives the literal the mod showed bef
 		{ "workshop.shared.wire_already", {}, "Those two are wired already on the host's grid" },
 		{ "workshop.shared.wire_no_end", {}, "One end of that wire takes no wire in the host's game" },
 		{ "workshop.shared.no_grab", {}, "That's the host's piece: you can wire it here, not move it" },
+		{ "workshop.shared.no_settler_trade", {}, "That's the host's settler: only the host can trade with them" },
 		{ "workshop.shared.no_answer", {}, "The host's game didn't answer in time: the piece is your own" },
 		{ "workshop.shared.no_form", { { "file", "DLCworkshop03.esm" } }, "The host's game doesn't have DLCworkshop03.esm: the piece is your own" },
 		{ "workshop.shared.no_form_here", { { "file", "DLCworkshop03.esm" } }, "The host's game doesn't have DLCworkshop03.esm: that can't be done here" },
@@ -983,6 +1011,14 @@ TEST("text: every English key is unique and gives the literal the mod showed bef
 			"F4Multiplayer needs the Address Library's file for Fallout 4 1.11.240 (version-1-11-240-0.bin), but Data\\F4SE\\Plugins has it only for 1.11.191. The mod is off for this launch. Install the Address Library's file for 1.11.240 (enable and deploy it in your mod manager), then start the game again." },
 		{ "startup.library_damaged", { { "need", "1.11.240" }, { "file", "version-1-11-240-0.bin" } },
 			"The Address Library file version-1-11-240-0.bin in Data\\F4SE\\Plugins is cut off or empty. F4Multiplayer is off for this launch. Download the Address Library's file for 1.11.240 again, then start the game again." },
+		{ "startup.engine_differs", { { "need", "1.11.240" }, { "have", "1.11.191" } },
+			"F4Multiplayer can't run safely in this version of Fallout 4 (1.11.191): some of the game's code it needs is different or missing. The mod is off for this launch, so your saves are not at risk. F4Multiplayer is tested with Fallout 4 1.11.240." },
+		{ "startup.old_f4se", { { "need", "0.7.1" }, { "have", "0.7.0" } },
+			"F4Multiplayer needs a newer F4SE than 0.7.0 in this version of Fallout 4: at least 0.7.1. The mod is off for this launch. Install the newest F4SE made for your version of the game, then start the game again." },
+		{ "startup.experimental", { { "need", "1.11.240" }, { "have", "1.11.191" } },
+			"F4Multiplayer is experimental in Fallout 4 1.11.191: it is tested with 1.11.240 only. Some of it may be off, and F4Multiplayer.log says what." },
+		{ "startup.only_looked_at", { { "need", "1.11.240" }, { "have", "1.10.984" } },
+			"F4Multiplayer can't run in Fallout 4 1.10.984 yet: it is built for 1.11.240. It only compared this game's code with what it needs and wrote the result to F4Multiplayer.log, which helps us get there. The mod is off for this launch." },
 		{ "startup.see_log", {}, "F4SE may then say that a plugin failed to load and ask whether to go on: choose the answer that keeps playing, and the game starts without the mod. F4Multiplayer.log in Documents\\My Games\\Fallout4\\F4SE says the same." },
 		{ "menu.session_options_joined", {}, "You are in a friend's session: their rules are the ones in play. These are yours, for a session you host." },
 		{ "menu.group_seeing", {}, "Friends you see" },
@@ -1117,6 +1153,7 @@ TEST("text: every English key is unique and gives the literal the mod showed bef
 		{ "story.wait_down", {}, "Your friends' mission moves on: you join them once you are back on your feet" },
 		{ "story.wait_memory", {}, "Your friends' mission moves on: you join them once you are out of the memory" },
 		{ "story.wait_talking", {}, "Your friends' mission moves on: you join them once this conversation is over" },
+		{ "story.wait_flying", {}, "Your friends' mission moves on: you join them once you get off the vertibird" },
 		{ "story.wait_seated", {}, "Your friends' mission moves on: get up to join them, or it takes you along in 30 s" },
 		{ "story.wait_menu", {}, "Your friends' mission moves on: close the menu to join them" },
 		{ "story.wait_doer", { { "player", "Anna" } }, "Your friends' mission moves on once Anna does: you go along then" },
@@ -1173,6 +1210,7 @@ TEST("text: a server's refusals read in the player's language, and a changed ser
 		"Some refusal a changed server made up",
 		std::string{ Protocol::REJECT_BANNED },
 		std::string{ Protocol::REJECT_LOCKED },
+		GameCheck::Refusal("1.11.240", "1.11.191"),
 	};
 	// In English nothing changes: the text is the server's, byte for byte (a version mismatch is the next test's).
 	for (const auto& reason : sent) {
@@ -1238,7 +1276,7 @@ TEST("text: every language file holds only the mod's keys, with the placeholders
 		}
 		// Whole files: a missing key would show in English in the middle of a translated game.
 		// The names of our own weathers are in English for everyone, by choice.
-		static const std::set<std::string, std::less<>> ENGLISH_ONLY{ "dog.name", "dog.new", "dog.back", "menu.smoother", "menu.smoother_what", "menu.starry", "menu.starry_what", "menu.weather_real", "menu.weather_partly", "menu.weather_haze", "menu.weather_groundfog", "menu.weather_densefog", "menu.weather_smoke", "menu.weather_heat", "menu.weather_cold", "menu.weather_redsky", "menu.weather_windy", "menu.weather_drizzle", "menu.weather_showers", "menu.weather_downpour", "menu.weather_thunder", "menu.weather_hurricane", "menu.weather_drystorm", "menu.weather_icerain", "menu.weather_sleet", "menu.weather_hail", "menu.weather_thundersnow", "menu.weather_blowing", "menu.weather_dust", "menu.weather_sandwall", "menu.weather_ash", "menu.weather_radsnow", "menu.weather_aurora", "menu.weather_rainbow", "menu.weather_tornado" };
+		static const std::set<std::string, std::less<>> ENGLISH_ONLY{ "compass.friend", "compass.friend_inside", "compass.friend_outside", "compass.friend_down", "dog.name", "dog.new", "dog.back", "menu.smoother", "menu.smoother_what", "menu.starry", "menu.starry_what", "menu.weather_real", "menu.weather_partly", "menu.weather_haze", "menu.weather_groundfog", "menu.weather_densefog", "menu.weather_smoke", "menu.weather_heat", "menu.weather_cold", "menu.weather_redsky", "menu.weather_windy", "menu.weather_drizzle", "menu.weather_showers", "menu.weather_downpour", "menu.weather_thunder", "menu.weather_hurricane", "menu.weather_drystorm", "menu.weather_icerain", "menu.weather_sleet", "menu.weather_hail", "menu.weather_thundersnow", "menu.weather_blowing", "menu.weather_dust", "menu.weather_sandwall", "menu.weather_ash", "menu.weather_radsnow", "menu.weather_aurora", "menu.weather_rainbow", "menu.weather_tornado" };
 		for (const auto& [key, ignored] : placeholders) {
 			if (!table.contains(key) && !ENGLISH_ONLY.contains(key)) {
 				Test::Fail(__FILE__, __LINE__, std::format("{}: lacks the key '{}'", name, key));

@@ -55,6 +55,7 @@ namespace AutoSaveRules
 		kNone,      // not one of ours: the player's, or the game's own
 		kTeleport,  // landing after the teleport key's coc or cow
 		kDown,      // going down, with the host's bSaveOnDown
+		kBuilt,     // a friend built (or moved, scrapped) at our settlement: only our save holds it (Built, below)
 	};
 
 	// Whose a save is, for the log.
@@ -65,6 +66,8 @@ namespace AutoSaveRules
 			return "the mod's autosave after a teleport";
 		case Why::kDown:
 			return "the mod's autosave on going down";
+		case Why::kBuilt:
+			return "the mod's autosave after a friend built";
 		default:
 			return "the player's or the game's";
 		}
@@ -93,6 +96,8 @@ namespace AutoSaveRules
 			return a_facts.saveOnTravel && !a_facts.down;
 		case Why::kDown:
 			return a_facts.saveOnDown;
+		case Why::kBuilt:
+			return !a_facts.down;
 		default:
 			return false;
 		}
@@ -177,6 +182,45 @@ namespace AutoSaveRules
 		std::optional<Clock::time_point> lastSave;
 		Why                              asked = Why::kNone;
 		Clock::time_point                askedAt{};
+	};
+
+	// What a friend builds at the host's settlement is the host's own piece, in the host's save alone. The game autosaves
+	// every ten minutes at best, and a host's game that crashed (2026-12-26) went back past 22 pieces a friend had put up
+	// since: gone for both. So an autosave follows a friend's building: once they have paused for QUIET, or at the latest
+	// LONGEST after the first piece no save holds, and never within GAP of the last save of any kind.
+	class Built
+	{
+	public:
+		static constexpr auto QUIET = 10s;
+		static constexpr auto LONGEST = 60s;
+		static constexpr auto GAP = 120s;
+
+		void Note(Clock::time_point a_now)
+		{
+			first = first ? first : a_now;
+			last = a_now;
+		}
+
+		[[nodiscard]] bool Due(Clock::time_point a_now, std::optional<Clock::duration> a_sinceSave) const
+		{
+			return first && (a_now - last >= QUIET || a_now - *first >= LONGEST) && (!a_sinceSave || *a_sinceSave >= GAP);
+		}
+
+		// Asked for and not made (the game refused it): asked again no sooner than QUIET from now.
+		void Refused(Clock::time_point a_now)
+		{
+			first = a_now;
+			last = a_now;
+		}
+
+		// A save of any kind begins, and holds it all; or the world goes (a load).
+		void Clear() { first.reset(); }
+
+		[[nodiscard]] bool Waiting() const { return first.has_value(); }
+
+	private:
+		std::optional<Clock::time_point> first;
+		Clock::time_point                last{};
 	};
 
 	// A save's name as the log may hold it. The engine names a save

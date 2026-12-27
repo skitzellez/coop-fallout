@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -42,6 +43,57 @@ namespace SnowRules
 		float            white;      // how far the fog goes to white, 0 to 1
 		float            hidden;     // how far the sky goes to the fog's color, 0 to 1
 	};
+
+	// Plants sway as fast as the weather's turbulence says (0.5 to 4 times a second, +6BE170), and
+	// the game's own weathers stay near 50 of 255: past this trees shake like a film run too fast (a player's report).
+	[[nodiscard]] constexpr std::uint8_t Sway(std::uint8_t a_turbulence)
+	{
+		return (std::min)(a_turbulence, std::uint8_t{ 60 });
+	}
+
+	// The box around the player the flakes are in, a side (the engine's rain: 1200), and how many of them fill it as
+	// densely as before; the engine draws 40 boxes of 1000 at most (+4A84B0).
+	inline constexpr std::uint32_t BOX = 1800;
+	[[nodiscard]] constexpr float Filled(float a_density)
+	{
+		constexpr float WIDER = static_cast<float>(BOX) / 1200.0f;
+		return (std::min)(a_density * WIDER * WIDER * WIDER, 40.0f);
+	}
+
+	// What roofs keep out is found by looking along the way the flakes fall (+6B7A30, +6B89E0). Slow flakes in a strong wind
+	// fall at up to 58 degrees, and a tall house then keeps the snow from the whole street behind it. So the look is steeper than
+	// the flakes: as steep as this many units sideways for each one down, at most.
+	inline constexpr float COVER_SLANT = 0.15f;
+	struct Way
+	{
+		float x;
+		float y;
+		float z;  // below 0: down
+	};
+	[[nodiscard]] inline Way CoverWay(const Way& a_fall)
+	{
+		const float side = std::hypot(a_fall.x, a_fall.y);
+		if (!(a_fall.z < 0.0f) || !(side > COVER_SLANT * -a_fall.z)) {
+			return a_fall;
+		}
+		const float down = 1.0f / std::hypot(1.0f, COVER_SLANT);
+		const float part = COVER_SLANT * down / side;
+		return { a_fall.x * part, a_fall.y * part, -down };
+	}
+
+	// Where the box of flakes stands along one axis. The engine moves it with fmod(fall - eye, box) (+4A84B0), which is below 0
+	// wherever the player's coordinate is positive; the shader's set-up takes the box's middle from it (+2245910: half a box
+	// along the view, either way), and the shader wraps a flake by its fraction with its sign kept: those below 0 land a whole
+	// box behind, and up to all of one side of the view has nothing falling. Rain is too fast for that to be seen; snow
+	// isn't. Whole boxes further on it is the same place to the shader, and never below 0: one to two boxes, for the middle.
+	[[nodiscard]] constexpr float Ahead(float a_offset, float a_box)
+	{
+		return a_offset + (a_offset < 0.0f ? 2.0f : 1.0f) * a_box;
+	}
+
+	// The shader draws a drop from where it is to where it was a fifteenth of a second ago. A flake is seen, not smeared: this
+	// much of that.
+	inline constexpr float STREAK = 0.25f;
 
 	inline constexpr std::array LOOKS{
 		Look{ Kind::kLight, "light", 0x002392A5, 60.0f, 0.0f, 1.2f, 6.0f, 8, 20, 60000.0f, 40000.0f, 300.0f, 0.45f, 0.35f, 0.35f },

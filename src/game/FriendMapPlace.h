@@ -230,6 +230,7 @@ namespace FriendMapPlace
 		std::uint32_t toCell = 0;      // the interior it leads to (0 when it leads outside)
 		std::uint32_t toWorld = 0;     // the worldspace it leads out to (0 when it leads to an interior)
 		Point         to;              // where it puts you
+		Point         at;              // where it stands in its interior
 	};
 
 	// The interiors' doors, and the way out of each interior: the doors followed through the fewest interiors to one
@@ -248,6 +249,7 @@ namespace FriendMapPlace
 			from[a_door.cell].push_back(a_door);
 			++count;
 			exits.clear();
+			ways.clear();
 		}
 
 		[[nodiscard]] std::optional<Spot> ExteriorOf(std::uint32_t a_cell) const
@@ -260,6 +262,22 @@ namespace FriendMapPlace
 			return found;
 		}
 
+		// The door of a_cell that is the way to a_goal, an interior, or outside for 0: the first of those through the fewest
+		// interiors. An interior no doors lead to from here (over the ground between) is gone to by the way out.
+		[[nodiscard]] std::optional<Point> Toward(std::uint32_t a_cell, std::uint32_t a_goal) const
+		{
+			const auto key = (static_cast<std::uint64_t>(a_cell) << 32) | a_goal;
+			if (const auto it = ways.find(key); it != ways.end()) {
+				return it->second;
+			}
+			auto found = Step(a_cell, a_goal);
+			if (!found && a_goal != 0) {
+				found = Step(a_cell, 0);
+			}
+			ways.emplace(key, found);
+			return found;
+		}
+
 		// Whether any door of that interior is known (one whose doors were never read has none).
 		[[nodiscard]] bool Knows(std::uint32_t a_cell) const { return from.contains(a_cell); }
 
@@ -267,6 +285,40 @@ namespace FriendMapPlace
 		[[nodiscard]] std::size_t Interiors() const { return from.size(); }
 
 	private:
+		[[nodiscard]] std::optional<Point> Step(std::uint32_t a_cell, std::uint32_t a_goal) const
+		{
+			struct Reached
+			{
+				std::uint32_t cell;
+				int           depth;
+				Point         first;  // the door of a_cell this way begins with
+			};
+			std::deque<Reached>               queue{ { a_cell, 0, {} } };
+			std::unordered_set<std::uint32_t> seen{ a_cell };
+			while (!queue.empty()) {
+				const auto here = queue.front();
+				queue.pop_front();
+				const auto it = from.find(here.cell);
+				if (it == from.end()) {
+					continue;
+				}
+				for (const auto& door : it->second) {
+					if (a_goal != 0 ? door.toCell == a_goal : door.toWorld != 0) {
+						return here.depth == 0 ? door.at : here.first;
+					}
+				}
+				if (here.depth + 1 >= MAX_DEPTH) {
+					continue;
+				}
+				for (const auto& door : it->second) {
+					if (door.toCell != 0 && seen.insert(door.toCell).second) {
+						queue.push_back({ door.toCell, here.depth + 1, here.depth == 0 ? door.at : here.first });
+					}
+				}
+			}
+			return std::nullopt;
+		}
+
 		[[nodiscard]] std::optional<Spot> Search(std::uint32_t a_cell) const
 		{
 			std::deque<std::pair<std::uint32_t, int>> queue{ { a_cell, 0 } };
@@ -297,6 +349,7 @@ namespace FriendMapPlace
 
 		std::unordered_map<std::uint32_t, std::vector<Door>>                  from;
 		mutable std::unordered_map<std::uint32_t, std::optional<Spot>>        exits;
+		mutable std::unordered_map<std::uint64_t, std::optional<Point>>       ways;
 		std::size_t                                                           count = 0;
 	};
 

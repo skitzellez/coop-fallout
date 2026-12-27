@@ -4125,6 +4125,12 @@ namespace QuestSync
 		return a_quest && Shared(a_quest);
 	}
 
+	std::optional<std::chrono::steady_clock::time_point> FriendMovedAt(std::uint32_t a_quest)
+	{
+		const auto it = remoteStageAt.find(a_quest);
+		return it != remoteStageAt.end() ? std::optional{ it->second } : std::nullopt;
+	}
+
 	bool FriendMoved(std::uint32_t a_quest)
 	{
 		return friendMoved.contains(a_quest);

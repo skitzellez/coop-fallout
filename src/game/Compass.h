@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Friends on the compass: a colored shape per player in the same cell or worldspace, drawn into
 // the HUD's compass widget (Scaleform), clamped to the edge when they're behind you, with an arrow
@@ -27,6 +28,17 @@ namespace Compass
 	// for one who is not in our interior or our land. One memory for the compass and the Pip-Boy's maps (FriendMap), so they
 	// agree. Main thread.
 	[[nodiscard]] PingGestures::Level FriendArrow(std::uint32_t a_playerId, std::uint32_t a_cell, std::uint32_t a_worldspace, float a_z);
+
+	// A friend's name and how far they are, to be written over their mark: the middle of its top, from 0 to 1 across and down
+	// the screen. None while the compass can't be seen. Any thread.
+	struct Label
+	{
+		float         x = 0.0f;
+		float         y = 0.0f;
+		std::uint32_t color = 0xFFFFFF;
+		std::string   text;
+	};
+	[[nodiscard]] std::vector<Label> Labels();
 
 	[[nodiscard]] std::string Describe();
 

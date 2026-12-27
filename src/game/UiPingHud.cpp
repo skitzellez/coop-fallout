@@ -44,7 +44,11 @@ namespace UiPingHud
 		{
 			PingRules::Ray    look;
 			std::vector<Mark> marks;
+			std::vector<Compass::Label> labels;  // friends' names over the compass
+
+			[[nodiscard]] bool Empty() const { return marks.empty() && labels.empty(); }
 		};
+		constexpr double WORDS_ONLY = 4.0;  // PingHud.as's WORDS, in place of a reading
 
 		std::mutex                 stateLock;
 		std::optional<State>       nextState;  // under stateLock
@@ -123,6 +127,15 @@ namespace UiPingHud
 					++count;
 					edges += place->edge;
 				}
+				for (const auto& label : a_state.labels) {
+					values.PushBack(GValue(WORDS_ONLY));
+					values.PushBack(GValue(static_cast<double>(label.color)));
+					values.PushBack(GValue(static_cast<double>(frame.x1 + label.x * (frame.x2 - frame.x1))));
+					values.PushBack(GValue(static_cast<double>(frame.y1 + label.y * (frame.y2 - frame.y1))));
+					values.PushBack(GValue(false));
+					values.PushBack(GValue(0.0));
+					values.PushBack(GValue(label.text.c_str()));
+				}
 				if (!menuObj.Invoke("SetMarks", nullptr, &values, 1)) {
 					REX::WARN("UiPingHud: the movie has no SetMarks");
 					return;
@@ -157,7 +170,7 @@ namespace UiPingHud
 		{
 			const auto  here = a_cell->IsInterior() ? std::pair{ a_cell->GetFormID(), 0u } : std::pair{ 0u, a_cell->worldSpace ? a_cell->worldSpace->GetFormID() : 0u };
 			const auto& feet = a_player->data.location;
-			State       state{ Party::LookNow(a_player), {} };
+			State       state{ Party::LookNow(a_player), {}, Compass::Labels() };
 			for (const auto& ping : Party::PingMarkers()) {
 				if (std::pair{ ping.cell, ping.worldspace } != here) {
 					continue;
@@ -199,14 +212,14 @@ namespace UiPingHud
 		if (alive.load() == 0) {
 			empty = true;
 			// The menu is made for the first ping and stays for the session, so the next ones don't wait for the movie.
-			if (const auto now = Clock::now(); !state.marks.empty() && now >= nextShow) {
+			if (const auto now = Clock::now(); !state.Empty() && now >= nextShow) {
 				nextShow = now + SHOW_EVERY;
 				asked = true;
 				Message(RE::UI_MESSAGE_TYPE::kShow);
 			}
 			return;
 		}
-		if (std::exchange(empty, state.marks.empty()) && empty) {
+		if (std::exchange(empty, state.Empty()) && empty) {
 			return;
 		}
 		std::scoped_lock l{ stateLock };

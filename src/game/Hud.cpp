@@ -120,6 +120,28 @@ namespace Hud
 		guard.GameLoaded(Clock::now());
 	}
 
+	Rect ScreenFrame(const Scaleform::GFx::Movie& a_movie)
+	{
+		// Scaleform's Viewport, whose fields CommonLibF4 doesn't name: the window's width and height, then the movie's left,
+		// top, width and height in it, all in pixels (read in a game, 2026-12-26). More room than it needs.
+		struct alignas(16) Viewport
+		{
+			std::int32_t bufferWidth, bufferHeight, left, top, width, height;
+			std::int32_t rest[26];
+		};
+		Viewport view{};
+		a_movie.GetViewport(reinterpret_cast<Scaleform::GFx::Viewport*>(&view));
+		const auto seen = a_movie.GetVisibleFrameRect();
+		if (view.bufferWidth <= 0 || view.bufferHeight <= 0 || view.width <= 0 || view.height <= 0) {
+			return { seen.x1, seen.y1, seen.x2, seen.y2 };
+		}
+		const float across = (seen.x2 - seen.x1) / static_cast<float>(view.width);  // of its units to a pixel
+		const float down = (seen.y2 - seen.y1) / static_cast<float>(view.height);
+		const float x = seen.x1 - static_cast<float>(view.left) * across;
+		const float y = seen.y1 - static_cast<float>(view.top) * down;
+		return { x, y, x + static_cast<float>(view.bufferWidth) * across, y + static_cast<float>(view.bufferHeight) * down };
+	}
+
 	bool IsSettled()
 	{
 		return guard.Settled(Clock::now());

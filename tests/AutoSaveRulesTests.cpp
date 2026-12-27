@@ -366,3 +366,29 @@ TEST("autosaves: the Prefs ini reader copes with odd files")
 	CHECK(!IniBool("[MAIN", "MAIN", "bSaveOnTravel"));  // an unclosed section header
 	CHECK(!IniBool("[MAIN]\nbSaveOnTravel", "MAIN", "bSaveOnTravel"));  // no =
 }
+
+TEST("autosaves: a friend's building is saved once they pause, at the latest a minute after the first piece, and never in Survival or down")
+{
+	using AutoSaveRules::Built;
+	CHECK(AutoSaveRules::Wanted(Why::kBuilt, Facts{}));
+	CHECK(!AutoSaveRules::Wanted(Why::kBuilt, { .survival = true }));
+	CHECK(!AutoSaveRules::Wanted(Why::kBuilt, { .down = true }));
+	CHECK(!AutoSaveRules::Wanted(Why::kBuilt, { .dead = true }));
+	Built built;
+	CHECK(!built.Due(START, std::nullopt));  // nothing built
+	built.Note(START);
+	CHECK(!built.Due(START + 9s, std::nullopt));
+	CHECK(built.Due(START + 10s, std::nullopt));
+	CHECK(!built.Due(START + 10s, 119s));  // saved a moment ago: waits
+	CHECK(built.Due(START + 10s, 120s));
+	for (int i = 1; i <= 12; ++i) {
+		built.Note(START + i * 5s);  // building on and on
+	}
+	CHECK(built.Due(START + 60s, 300s));
+	built.Refused(START + 70s);  // the game made none: asked again later, not every frame
+	CHECK(!built.Due(START + 75s, 300s));
+	CHECK(built.Due(START + 80s, 300s));
+	built.Clear();
+	CHECK(!built.Waiting());
+	CHECK(!built.Due(START + 900s, 300s));
+}

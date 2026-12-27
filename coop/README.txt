@@ -73,7 +73,7 @@ REMOVE EVERYTHING
 Double-click "Uninstall". Saves are kept.
 
 CREDITS
-Built on F4Multiplayer 0.38.0 by Jolley71717 (github.com/Jolley71717/F4Multiplayer), GPL-3.0-or-later
+Built on F4Multiplayer 0.40.2 by Jolley71717 (github.com/Jolley71717/F4Multiplayer), GPL-3.0-or-later
 with the Modding and Linking exceptions. Uses F4SE and the Address Library for F4SE Plugins.
 Health bars, split screen and the launchers: COOP Fallout by Skitzelles.
 

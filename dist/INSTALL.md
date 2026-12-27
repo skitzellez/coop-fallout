@@ -2,7 +2,7 @@
 
 Four players by default; the host can allow more (`iMaxPlayers`, see [Settings](#settings)). Everyone needs:
 
-- Fallout 4 **1.11.240**. The mod checks the game's version at start-up, not the store it came from. It is built and tested on the Steam version, and Steam brings invites, *Join Game*, the friends list and voice chat; without Steam you can still host and join by address (see [Playing without Steam](#playing-without-steam))
+- Fallout 4 **1.11.240**. The older versions 1.11.169, 1.11.191 and 1.11.221 are **experimental**, and only 1.11.191 has been played with two players (see [Older versions of the game](#older-versions-of-the-game)). The mod checks the game's version at start-up, not the store it came from. It is built and tested on the Steam version, and Steam brings invites, *Join Game*, the friends list and voice chat; without Steam you can still host and join by address (see [Playing without Steam](#playing-without-steam))
 - Windows, or Linux / Steam Deck through Proton (see [Linux and Steam Deck](#linux-and-steam-deck): start the game through Steam there)
 - [F4SE 0.7.9](https://www.nexusmods.com/fallout4/mods/42147?tab=files): copy `f4se_loader.exe` and `f4se_1_11_240.dll` next to `Fallout4.exe`
 - [Address Library for F4SE Plugins](https://www.nexusmods.com/fallout4/mods/47327?tab=files) (1.11.240 file)
@@ -14,7 +14,16 @@ before playing; this is an alpha.
 
 Always start the game with F4SE (`f4se_loader.exe`, or your mod manager's F4SE launcher).
 
-The mod checks this at start-up. With another game version (the old-gen 1.10.163, a downgraded game, or a newer patch), or with a cut-off Address Library file, a box says what is wrong and the mod is off for that launch. Without the Address Library's file for 1.11.240 (`version-1-11-240-0.bin` in `Data\F4SE\Plugins`, deployed by your mod manager), F4SE itself says so before the mod loads ("address library needs to be updated") and turns the mod off. Either way F4SE may then ask whether to go on: choose the answer that keeps playing, and the game starts without the mod. When the mod loads, the first lines of `F4Multiplayer.log` always name the game version, the F4SE version, the Address Library file and whether Steam is running.
+The mod checks this at start-up. With a game version the mod does not know (the old-gen 1.10.163, a newer patch), or with a cut-off Address Library file, a box says what is wrong and the mod is off for that launch. Without the Address Library's file for 1.11.240 (`version-1-11-240-0.bin` in `Data\F4SE\Plugins`, deployed by your mod manager), F4SE itself says so before the mod loads ("address library needs to be updated") and turns the mod off. Either way F4SE may then ask whether to go on: choose the answer that keeps playing, and the game starts without the mod. When the mod loads, the first lines of `F4Multiplayer.log` always name the game version, the F4SE version, the Address Library file and whether Steam is running.
+
+## Older versions of the game
+
+The mod is built for and tested in Fallout 4 1.11.240. It does not run in 1.10.980 and 1.10.984 yet. There it only compares the game's code with what it needs, writes the result to `F4Multiplayer.log` and stays off. It also loads in 1.11.169, 1.11.191 and 1.11.221, as an experiment. Two players have played a short test in 1.11.191. **The other two have only had a short test alone.** Back up your saves first.
+
+- Install the F4SE made for your version of the game (its DLL has the version in its name, `f4se_1_11_191.dll` for 1.11.191) and the Address Library's file for that version.
+- When the game starts, the mod compares the game's code with what it needs. What is missing or different is turned off, and when it is something the mod can't do without, a box says so and the mod is off for that launch.
+- After a save loads, a notice says that this version is experimental. `F4Multiplayer.log` lists what is off, in the lines that begin with `Engine check:` and `Hook sites:`. Please send that log with any report.
+- Everyone in a session needs the same version of the game. A player with another one can't join, and is told which version the session plays.
 
 ## Linux and Steam Deck
 
@@ -366,7 +375,8 @@ These change only your own game. Set them as you like; friends don't need the sa
 - `sGiveUpTown` (nearest): the town you wake up in when you give up while down: `nearest`, `sanctuary`, `diamondcity`,
   `goodneighbor`, `bunkerhill`, or `off`.
 - `bControllerShortcuts` (true): the co-op actions on a controller, View held with the D-pad.
-- `bCompassMarkers` (true): friends' markers on your compass, with an arrow for a friend above or below you.
+- `bCompassMarkers` (true): friends' markers on your compass, with their name and distance, an arrow for a friend above or below you,
+  "Inside" or "Outside" when a door is between you, and red when they are down.
 - `bFriendFaces` (true): friends' stand-ins wear their own face. Off, they all have the settler's face.
 - `bGrenadeInHand` (true): a friend's grenade is seen in their stand-in's hand as they throw.
 - `bFriendShotTrails` (true): a friend's bullets (with their tracers) and laser beams are seen in flight from their
@@ -471,7 +481,7 @@ The mod runs without Steam. When the game can't reach Steam (the Steam client is
 - **The same as with Steam:** an encrypted connection (0.36.0 or newer on both sides, see *The connection is encrypted* above), the password (never sent as typed), letting each friend in by hand from *Host controls*, refusing too many wrong passwords, kicks, bans (kept by the game's own player id when there is no Steam account), locking the session, and everything that is shared in the game.
 - **Off without Steam:** invites and *Join Game*, the friends list on *Join a friend*, Steam's relays (friends reach the host's address directly, so the network rules under *Firewall and router* above apply), voice chat (it is Steam's), and the Steam name: players are named after their character or `sPlayerName`, and "Vault Dweller" stands in where the Steam name would.
 
-At start-up the mod checks the game's version (it needs exactly 1.11.240) and the Address Library file for it, not the store the game came from; a game without Steam only gets a line in the log saying Steam's features are off. The mod is built and tested on the Steam version; a copy from another store at 1.11.240 is not refused by the mod, but we have not tested one.
+At start-up the mod checks the game's version (1.11.240, or one of the [experimental ones](#older-versions-of-the-game)) and the Address Library file for it, not the store the game came from; a game without Steam only gets a line in the log saying Steam's features are off. The mod is built and tested on the Steam version; a copy from another store at 1.11.240 is not refused by the mod, but we have not tested one.
 
 ### Hotkeys
 
@@ -483,7 +493,7 @@ At start-up the mod checks the game's version (it needs exactly 1.11.240) and th
 | F8 | Ping what you are looking at: an enemy, an item lying there, a friend, or the spot under your crosshair. **Tap** for "Look here" ("Loot" on an item lying there), **tap twice** for "Enemy here", **hold** for "Going here". For 15 seconds you and your friends see an icon there (a white arrow, gold for loot; a red cross for an enemy; two green chevrons for where you're going) with how far it is in your marker's color, held at the edge of the screen while it is out of view, a ring on the compass, and a line naming it ("Enemy here: Raider (23 m NE)"). An enemy you ping is the same one in every game. A new ping replaces your last, one a second at most; a tap with your crosshair on your own mark takes it away. A mouse button works too: pick it in the F1 menu under Controls |
 | F2, F3, F4 | Emotes: point, cheer, clap. Your friends see your stand-in do it. Not in power armor: they slid the view sideways there, so the key says so and does nothing |
 | Y | Text chat. Opens a box to type a line to everybody in the session, with the last lines above it. Enter sends, Esc closes and keeps what you typed. A friend's line shows at the top left. The game goes on while you type. `bTextChat = false` turns it off. Letters your keyboard makes with an input window (Chinese, Japanese) or with an accent key first can be pasted with Ctrl+V |
-| H | Hugs, high fives and holding hands. **Tap** to ask the friend you are looking at for a hug, **hold** for a list with a hug, a high five, holding hands and the emotes. Your friend sees who asks, and taps H for yes. A hug ends as soon as either of you walks, is hit or taps H. Holding hands, you can both walk around, and a tap lets go. Not in power armor or in a fight. Pick another key in the F1 menu under Controls |
+| H | Hugs, high fives and holding hands. **Tap** to ask the friend you are looking at for a hug, **hold** for a list with a hug, a high five, holding hands and the emotes. Under **More emotes** you can salute, nod, shake your head, boo, strike a victory pose, sit on the ground, do push-ups, kneel and pray, put your hands up or cower. A pose lasts until you move or tap H. Your friend sees who asks, and taps H for yes. A hug ends as soon as either of you walks, is hit or taps H. Holding hands, you can both walk around, and a tap lets go. Not in power armor or in a fight. Pick another key in the F1 menu under Controls |
 | F10 | Where are my friends: a line each with their distance and direction ("Sam: 240 m NE"), or the place they are in when it is elsewhere |
 
 Change them in `F4Multiplayer.ini` (`iKeyPlayerList`, `iKeyTeleport`, `iKeyPing`, `iKeyWhere`, `iKeyChat`, `iKeyTogether`, `iKeyEmotePoint`, `iKeyEmoteCheer`, `iKeyEmoteClap`). They don't

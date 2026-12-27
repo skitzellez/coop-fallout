@@ -14,8 +14,9 @@ namespace NpcPlace
 {
 	using RemoteEdits::Spot;
 
-	// Of our player: the owner's copy is right here, ours is in some unloaded cell or in another space.
-	constexpr float BRING_IN_RANGE = 3000.0f;
+	// Of our player: the owner's copy is near here, ours is in some unloaded cell or in another space. Inside the two cells
+	// (8192) that are loaded round us whatever way we stand in ours, and far enough that it isn't seen to appear.
+	constexpr float BRING_IN_RANGE = 6000.0f;
 	// Outdoors, the owner's copy this far from ours (it fast traveled or was moved by a script): ours isn't dragged across
 	// the map (where nothing may be loaded); it runs its own AI meanwhile. Not in an interior: the whole cell is loaded
 	// (LostWhy).

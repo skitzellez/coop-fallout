@@ -25,6 +25,7 @@
 #include "game/PuppetCombat.h"
 #include "game/Papyrus.h"
 #include "game/RealTime.h"
+#include "game/Rides.h"
 #include "game/ShakeWatch.h"
 #include "game/SaveGuard.h"
 #include "game/StandInTime.h"
@@ -32,6 +33,7 @@
 #include "game/StandInEffects.h"
 #include "game/StandInSpells.h"
 #include "game/StandInVoice.h"
+#include "game/SubgraphSwitch.h"
 #include "game/Trades.h"
 #include "game/WorldSync.h"
 
@@ -252,8 +254,10 @@ namespace Puppets
 			std::chrono::steady_clock::time_point nextResync{};      // DriveAnimation tells the graph again then whether it moves
 			std::chrono::steady_clock::time_point setOffCheck{};     // ... and until then a set-off it refused, every frame (MoveSync::SET_OFF_CHECK)
 			std::uint32_t                         resyncsTaken = 0;  // of those, taken: the graph was in the other state (dev: mirror)
+			SubgraphSwitch::Wait                  switchWait;        // its weapon switch, taken and waiting for its graph (FinishSubgraphSwitches)
 			std::uint32_t                         seatExits = 0;     // stood up out of furniture (see ReleaseIdle)
 			bool                                  held = false;      // held for furniture: neither placed nor driven (see Hold)
+			bool                                  carried = false;   // held, and carried by a vertibird (see Carry)
 			bool                                  down = false;      // lying down for its downed friend: placed, not driven (see SetDown)
 			// A mirrored NPC laid down with its runner's (SetNpcDown): its reference's essential override as it was before ours
 			// (CopyDown::Override: 0 none, 1 essential, 2 not), put back when it gets up or is let go; none while we hold none.
@@ -541,13 +545,13 @@ namespace Puppets
 		}
 
 		// A stand-in aims where its owner aims (AimPoint.h), from where it stands now. A mirrored NPC aims at the
-		// pitch its owner's copy aims at, and lowers its gun when that copy aims at nothing (AimPoint::ForMirror).
+		// pitch and the turn from its body its owner's copy aims at, and lowers its gun when that copy aims at nothing (AimPoint::ForMirror).
 		void Aim(RE::Actor* a_actor, const Puppet& a_puppet)
 		{
 			const auto&           at = a_actor->data.location;
 			const AimPoint::Point feet{ at.x, at.y, at.z };
 			if (a_puppet.kind == Kind::kNpc) {
-				const auto order = AimPoint::ForMirror(a_puppet.target.ownerAim, GetAimPoint(a_actor).has_value(), feet, a_puppet.target.heading);
+				const auto order = AimPoint::ForMirror(a_puppet.target.ownerAim, GetAimPoint(a_actor).has_value(), feet, AimPoint::AimHeading(a_puppet.target.heading, a_puppet.target.ownerTurn));
 				if (order.act == AimPoint::MirrorOrder::Act::kSet) {
 					SetAimPoint(a_actor, order.point);
 				} else if (order.act == AimPoint::MirrorOrder::Act::kClear) {
@@ -1328,13 +1332,15 @@ namespace Puppets
 		// the tail with redrawOff (above MatchWeaponDrawn).
 		std::atomic<bool> weaponTail{ true };
 		// The switches each step finished (open before the call, taken by the step, nothing of it open after), and the
-		// calls that ran a step on an open switch and left it open (for the dev status line and weapontail).
+		// calls that ran a step on an open switch and left its request open (for the dev status line and weapontail). A weapon
+		// switch taken by a graph that is not ready is no such one: it waits, as the engine has it wait (SubgraphSwitch.h).
 		std::atomic<std::uint32_t> defaultTailRuns{ 0 };
 		std::atomic<std::uint32_t> weaponTailRuns{ 0 };
 		std::atomic<std::uint32_t> tailLeftOpen{ 0 };
+		std::atomic<std::uint32_t> weaponWaits{ 0 };
 
 		// The two steps (above), as Actor::Update ends. Actor-update job thread; only with the graph ready (ReadyForGraph).
-		void FinishSubgraphSwitches(RE::Actor* a_actor)
+		void FinishSubgraphSwitches(RE::Actor* a_actor, const Puppet& a_puppet)
 		{
 			if (!weaponTail.load(std::memory_order_relaxed)) {
 				return;
@@ -1360,13 +1366,33 @@ namespace Puppets
 			// Left open, it is asked every frame, as the engine asks its own: with no request open the step only reads whether
 			// the graph allows an equip (ShouldHandleEquipNow, bEquipOk) and, if not, sets the flag again; it plays nothing.
 			const bool retry = notReady(process);
-			const bool weaponOpen = retry || weaponRequested(process);
-			const bool weaponRan = process->IsWeaponSubgraphFinishedLoading(*a_actor) || (retry && !weaponRequested(process));
+			const SubgraphSwitch::Open weaponBefore{ .requested = weaponRequested(process), .retry = retry };
+			const bool                 weaponLoaded = process->IsWeaponSubgraphFinishedLoading(*a_actor);
 			const auto state = WeaponStateOf(a_actor);
 			finishWeapon(a_actor, retry);
-			const bool weaponAfter = notReady(process) || weaponRequested(process);
+			const SubgraphSwitch::Open weaponAfter{ .requested = weaponRequested(process), .retry = notReady(process) };
+			const auto                 weaponThen = SubgraphSwitch::Judge(weaponBefore, weaponLoaded, weaponAfter);
 			const bool defaultLeft = defaultOpen && defaultRan && defaultAfter;
-			const bool weaponLeft = weaponOpen && weaponRan && weaponAfter;
+			const bool weaponLeft = weaponThen == SubgraphSwitch::Then::kLeftOpen;
+			if (SubgraphSwitch::Concerns(a_puppet.switchWait, weaponThen)) {
+				auto       say = SubgraphSwitch::Say::kNothing;
+				const auto waited = a_puppet.switchWait.calls;
+				{
+					std::scoped_lock l{ lock };
+					if (const auto entry = Find(a_actor)) {
+						say = SubgraphSwitch::Note(entry->switchWait, weaponThen, weaponAfter);
+					}
+				}
+				if (say == SubgraphSwitch::Say::kWaits) {
+					const auto n = weaponWaits.fetch_add(1, std::memory_order_relaxed) + 1;
+					if (a_puppet.kind == Kind::kPlayer || MoveSync::Loggable(n)) {
+						REX::INFO("Puppets: {:08X}'s weapon subgraph is taken and its graph is not ready for a weapon yet, as in a seat: its switch waits for that (weapon state {}; {} so far)",
+							a_actor->GetFormID(), static_cast<int>(state), n);
+					}
+				} else if (say == SubgraphSwitch::Say::kOver && a_puppet.kind == Kind::kPlayer) {
+					REX::INFO("Puppets: {:08X}'s weapon switch waits no longer, after {} updates (weapon state {})", a_actor->GetFormID(), waited, static_cast<int>(state));
+				}
+			}
 			if (defaultLeft || weaponLeft) {
 				const auto n = tailLeftOpen.fetch_add(1, std::memory_order_relaxed) + 1;
 				if (MoveSync::Loggable(n)) {
@@ -1381,7 +1407,7 @@ namespace Puppets
 						a_actor->GetFormID(), n);
 				}
 			}
-			if (weaponOpen && weaponRan && !weaponAfter) {
+			if (weaponThen == SubgraphSwitch::Then::kFinished) {
 				const auto n = weaponTailRuns.fetch_add(1, std::memory_order_relaxed) + 1;
 				if (MoveSync::Loggable(n)) {
 					REX::INFO("Puppets: {:08X}'s weapon subgraph loaded (weapon state {}, retry={}); its switch finished as Actor::Update would ({} so far)",
@@ -1612,7 +1638,7 @@ namespace Puppets
 			// next frames up (this hook is reached by a jump from the trampoline: +C66160's, then its caller's).
 			void*                callers[3]{};
 			const auto           seen = RtlCaptureStackBackTrace(1, 3, callers, nullptr);
-			const std::uintptr_t loopReturn = LOOP_MOVE_STEP.address() + LOOP_MOVE_STEP_RETURN;
+			static const std::uintptr_t loopReturn = HookChain::Site(LOOP_MOVE_STEP.id(), LOOP_MOVE_STEP_RETURN - 5, MOVE_STEP_CALLER.address()) + 5;
 			bool                 fromLoop = false;
 			for (unsigned short i = 0; i < seen; ++i) {
 				fromLoop = fromLoop || reinterpret_cast<std::uintptr_t>(callers[i]) == loopReturn;
@@ -1975,7 +2001,7 @@ namespace Puppets
 					return;
 				}
 				SetUpRebuiltGraph(a_this, *puppet);
-				FinishSubgraphSwitches(a_this);
+				FinishSubgraphSwitches(a_this, *puppet);
 				if (!OccupiedFurniture(a_this)) {
 					auto still = *puppet;
 					still.target.speed = 0.0f;
@@ -2212,7 +2238,7 @@ namespace Puppets
 			SetUpRebuiltGraph(a_this, *puppet);
 			// Then the rest of Actor::Update's tail: a weapon equipped drawn is shown and its drawn action played once its
 			// subgraph has loaded (FinishSubgraphSwitches).
-			FinishSubgraphSwitches(a_this);
+			FinishSubgraphSwitches(a_this, *puppet);
 			if (puppet->hasTarget && !puppet->down) {
 				DriveAnimation(a_this, *puppet);
 				// How the legs reach its graph beyond its process (GraphChannels::Legs): kept in its channels, or (a4c3feb28) its
@@ -2368,6 +2394,11 @@ namespace Puppets
 		// friend is off the ground (StandInMove::Air), the footing on our ground kept else; every other actor, a puppet
 		// furniture holds, one its own AI drives for a while and a dead mirror get the engine's delta. The delta of every
 		// puppet is tallied for the probe either way.
+		//
+		// One a vertibird carries by the controller on its 3D alone (Carry) is not moved at all. Its reference was put on the seat with
+		// the last 3D update, and Actor_Move (+C76FE0, ID 2229934) would end by putting it where its character controller is
+		// (the sink +CAC7D0 by +E1C7F0, ID 2236495). For an actor in a sit state Actor_Move does the opposite and puts the character
+		// controller where the reference is, so that is done here (+1894CC0, ID 2278186, as Update3DPosition +C616D0 does it).
 		void ApplyMovementDeltaHook(RE::Actor* a_this, float a_timeDelta, const RE::NiPoint3A& a_delta, const RE::NiPoint3& a_angleDelta)
 		{
 			if (puppetCount.load(std::memory_order_relaxed) == 0) {
@@ -2385,10 +2416,12 @@ namespace Puppets
 			StandInMove::Delta       kept = asked;
 			std::optional<Channels>  fed;
 			bool                     mirror = false;
+			bool                     carried = false;
 			{
 				std::scoped_lock l{ lock };
 				if (const auto entry = Find(a_this)) {
 					puppet = true;
+					carried = entry->held && entry->carried;
 					mirror = entry->kind == Kind::kNpc;
 					const auto now = std::chrono::steady_clock::now();
 					const bool aiAllowed = now < entry->aiUntil;
@@ -2399,6 +2432,15 @@ namespace Puppets
 						fed = entry->fed;
 					}
 				}
+			}
+			if (carried) {
+				static REL::Relocation<void (*)(RE::bhkCharacterController*, const RE::NiPoint3A*)> bring{ REL::ID(2278186) };
+				const auto process = a_this->currentProcess;
+				const auto controller = process && process->middleHigh ? process->middleHigh->charController.get() : nullptr;
+				if (controller) {
+					bring(controller, &a_this->data.location);
+				}
+				return;
 			}
 			// A mirrored NPC that died since its update: it ragdolls on the engine's own (UpdateHook's dead branch).
 			if (fed && mirror && !StandInMove::FeedsBack(true, false, false, a_this->IsDead(false))) {
@@ -2788,6 +2830,9 @@ namespace Puppets
 			if (!player || !tes || player->IsDead(false) || !player->GetParentCell()) {
 				return;
 			}
+			if (Rides::PressOn(SaveGuard::LookUp<RE::Actor>(a_standIn))) {
+				return;  // they sit in a vertibird, or our player does: the press was for the bird
+			}
 			RE::NiPoint3 eye{}, looking{};
 			player->GetEyeVector(eye, looking, false);
 			if (eye.x == 0.0f && eye.y == 0.0f && eye.z == 0.0f) {
@@ -2911,8 +2956,8 @@ namespace Puppets
 			return "error: usage: weapontail [on|off|bare]";
 		}
 		const char* mode = !weaponTail.load() ? "off" : redrawOff.load() ? "bare" : "on";
-		return std::format("weapontail={} defaultSwitches={} weaponSwitches={} leftOpen={} bareSkips={}", mode, defaultTailRuns.load(std::memory_order_relaxed),
-			weaponTailRuns.load(std::memory_order_relaxed), tailLeftOpen.load(std::memory_order_relaxed), bareSkips.load(std::memory_order_relaxed));
+		return std::format("weapontail={} defaultSwitches={} weaponSwitches={} leftOpen={} waits={} bareSkips={}", mode, defaultTailRuns.load(std::memory_order_relaxed),
+			weaponTailRuns.load(std::memory_order_relaxed), tailLeftOpen.load(std::memory_order_relaxed), weaponWaits.load(std::memory_order_relaxed), bareSkips.load(std::memory_order_relaxed));
 	}
 
 	void Register(RE::Actor* a_actor, Kind a_kind)
@@ -2986,7 +3031,10 @@ namespace Puppets
 			return std::nullopt;
 		}
 		const auto& target = it->second.target;
-		return OwnerAim{ .heading = target.heading, .pitch = it->second.kind == Kind::kPlayer ? target.pitch : target.ownerAim.value_or(0.0f) };
+		if (it->second.kind == Kind::kPlayer) {
+			return OwnerAim{ .heading = target.heading, .pitch = target.pitch };
+		}
+		return OwnerAim{ .heading = target.ownerAim ? AimPoint::AimHeading(target.heading, target.ownerTurn) : target.heading, .pitch = target.ownerAim.value_or(0.0f) };
 	}
 
 	namespace
@@ -3124,6 +3172,15 @@ namespace Puppets
 				Restart(*entry);  // it glides on from where it was left standing
 			}
 			entry->held = a_hold;
+			entry->carried = entry->carried && a_hold;
+		}
+	}
+
+	void Carry(RE::Actor* a_actor, bool a_carry)
+	{
+		std::scoped_lock l{ lock };
+		if (const auto entry = Find(a_actor)) {
+			entry->carried = a_carry;
 		}
 	}
 
@@ -3379,6 +3436,19 @@ namespace Puppets
 		return asked;
 	}
 
+	bool PutIn(RE::Actor* a_actor, RE::TESObjectREFR* a_furniture, std::uint32_t a_spot)
+	{
+		// The checks the engine makes on the way there: both with 3D, and the actor with an AI process.
+		if (!a_actor || !a_furniture || !IsRegistered(a_actor) || !a_actor->currentProcess || !a_actor->Get3D() || !a_furniture->Get3D()) {
+			return false;
+		}
+		const bool put = a_actor->PutActorInChairBedQuick(a_furniture, a_spot);
+		if (put) {
+			Hold(a_actor, true);
+		}
+		return put;
+	}
+
 	bool StandUp(RE::Actor* a_actor)
 	{
 		if (!a_actor) {
@@ -3623,7 +3693,7 @@ namespace Puppets
 				out += std::format(" ownerPitch={:.0f}", entry->target.pitch);
 			} else if (entry) {
 				// A mirrored NPC: the pitch its owner's copy aims at, as received (none: it aims at nothing there).
-				out += entry->target.ownerAim ? std::format(" ownerAim={:.0f}", *entry->target.ownerAim) : std::string{ " ownerAim=none" };
+				out += entry->target.ownerAim ? std::format(" ownerAim={:.0f} ownerTurn={:.0f}", *entry->target.ownerAim, entry->target.ownerTurn * AimPoint::TO_DEGREES) : std::string{ " ownerAim=none" };
 			}
 		}
 		// What the weapon behaviour's aim modifier makes of it: bAimActive while it turns the arms, its offsets
@@ -3770,7 +3840,7 @@ namespace Puppets
 			REX::WARN("Puppets: no room for the movement step's hook ({} bytes free); puppetdrive move stays off", trampoline.free_size());
 			return;
 		}
-		const auto site = MOVE_STEP_CALLER.address() + MOVE_STEP_CALL;
+		const auto site = HookChain::Site(MOVE_STEP_CALLER.id(), MOVE_STEP_CALL, MOVE_STEP.address());
 		// The engine's movement step, or another plugin's hook of this call (ours goes in front of it and calls it, docs/HOOKS.md).
 		if (!HookChain::Note(HookChain::AtCall(site, MOVE_STEP.address()), "Puppets: the actor's movement step")) {
 			REX::WARN("Puppets: the actor's step doesn't call the movement step where 1.11.240 does (another plugin's patch?); left as it is, puppetdrive move stays off");

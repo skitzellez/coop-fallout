@@ -59,6 +59,8 @@ namespace QuestSync
 
 	// A friend's stage of this quest was set here this session (a quest completed here without one was finished on our own).
 	[[nodiscard]] bool FriendMoved(std::uint32_t a_quest);
+	// When a friend last moved it here (none: never).
+	[[nodiscard]] std::optional<std::chrono::steady_clock::time_point> FriendMovedAt(std::uint32_t a_quest);
 
 	// A friend's turn-in stage whose reward was given here (QuestRewards): closed as the stage would close it, without its
 	// script (RewardBook::CloseTurnIn: the stage marked done, the quest completed and stopped where the stage does), and

@@ -24,6 +24,7 @@ namespace AutoSave
 		// The load's message comes on its own thread; the rest on the main thread.
 		std::mutex                       lock;
 		AutoSaveRules::Book              book;
+		AutoSaveRules::Built             built;  // a friend's building no save of ours holds yet
 		AutoSaveRules::SaveHold          hold;  // no save while down but the rule's autosave (AutoSaveRules::SaveGate)
 		std::optional<Clock::time_point> saveBegan;  // OnPreSave, for how long the save took
 
@@ -174,7 +175,7 @@ namespace AutoSave
 
 		std::string_view Reason(Why a_why)
 		{
-			return a_why == Why::kDown ? "on going down" : "after the teleport";
+			return a_why == Why::kDown ? "on going down" : a_why == Why::kBuilt ? "after a friend built here" : "after the teleport";
 		}
 
 		// Asks the game for an autosave, as a load door or a bed would: the engine names it (its Autosave rotation) and
@@ -401,8 +402,10 @@ namespace AutoSave
 		// calls it. The calls that share one of ours share one original (the six saves' SaveGame, the two exit names' assign),
 		// so they go in only when each group's calls all reach one function, as HookChain::Common asks.
 		std::array<HookChain::Found, std::tuple_size_v<decltype(sites)>> found{};
+		std::array<std::uintptr_t, std::tuple_size_v<decltype(sites)>>   at{};
 		for (std::size_t i = 0; i < sites.size(); ++i) {
-			found[i] = HookChain::AtCall(sites[i].function.address() + sites[i].call, sites[i].target);
+			at[i] = HookChain::Site(sites[i].function.id(), sites[i].call, sites[i].target);
+			found[i] = HookChain::AtCall(at[i], sites[i].target);
 			if (!found[i].Chains()) {
 				REX::WARN("Save: {} is not where 1.11.240 has it (+{:X}+{:X}, another plugin's patch?); no save gate: a save made while down is not refused", sites[i].what,
 					sites[i].function.offset(), sites[i].call);
@@ -421,16 +424,16 @@ namespace AutoSave
 		for (std::size_t i = 0; i < sites.size(); ++i) {
 			HookChain::Note(found[i], std::format("Save: {}", sites[i].what));
 		}
-		const auto tasks = SAVE_TASKS.address();
-		originalAllowed = reinterpret_cast<AllowedFn>(trampoline.write_call<5>(saveGame + SAVE_GAME_ASKS, &GateAsk));
-		originalSaveGame = reinterpret_cast<SaveGameFn>(trampoline.write_call<5>(tasks + AUTOSAVE_COMMIT, &SaveAs<SaveKind::kAutosave>));
-		trampoline.write_call<5>(AUTOSAVE_NOW.address() + AUTOSAVE_NOW_SAVES, &SaveAs<SaveKind::kAutosave>);
-		trampoline.write_call<5>(tasks + QUICKSAVE_COMMIT, &SaveAs<SaveKind::kQuicksave>);
-		trampoline.write_call<5>(QUICKSAVE_NOW.address() + QUICKSAVE_NOW_SAVES, &SaveAs<SaveKind::kQuicksave>);
-		trampoline.write_call<5>(tasks + SAVE_AND_QUIT, &SaveAs<SaveKind::kExitSave>);
-		trampoline.write_call<5>(tasks + SAVE_AND_QUIT_DESKTOP, &SaveAs<SaveKind::kExitSave>);
-		originalAssign = reinterpret_cast<AssignFn>(trampoline.write_call<5>(tasks + EXIT_NAME, &KeepExitName));
-		trampoline.write_call<5>(tasks + EXIT_NAME_DESKTOP, &KeepExitName);
+		// In the order of sites above.
+		originalAllowed = reinterpret_cast<AllowedFn>(trampoline.write_call<5>(at[0], &GateAsk));
+		originalSaveGame = reinterpret_cast<SaveGameFn>(trampoline.write_call<5>(at[1], &SaveAs<SaveKind::kAutosave>));
+		trampoline.write_call<5>(at[8], &SaveAs<SaveKind::kAutosave>);
+		trampoline.write_call<5>(at[2], &SaveAs<SaveKind::kQuicksave>);
+		trampoline.write_call<5>(at[7], &SaveAs<SaveKind::kQuicksave>);
+		trampoline.write_call<5>(at[3], &SaveAs<SaveKind::kExitSave>);
+		trampoline.write_call<5>(at[4], &SaveAs<SaveKind::kExitSave>);
+		originalAssign = reinterpret_cast<AssignFn>(trampoline.write_call<5>(at[5], &KeepExitName));
+		trampoline.write_call<5>(at[6], &KeepExitName);
 		gateOn = true;
 		REX::INFO("Save: the save gate is in (SaveGame +{:X}+{:X}; the saves' callers at +{:X}, +{:X} and +{:X}): while the player is down, no save but the host's bSaveOnDown's",
 			SAVE_GAME.offset(), SAVE_GAME_ASKS, SAVE_TASKS.offset(), QUICKSAVE_NOW.offset(), AUTOSAVE_NOW.offset());
@@ -451,6 +454,12 @@ namespace AutoSave
 		if (a_rule) {
 			Ask(Why::kDown, { .survival = Survival(), .saveOnDown = true, .down = true, .dead = Dead() });
 		}
+	}
+
+	void AfterFriendBuilt()
+	{
+		std::scoped_lock l{ lock };
+		built.Note(Clock::now());
 	}
 
 	void OnDying()
@@ -482,11 +491,19 @@ namespace AutoSave
 		}
 		const bool       holds = Downed::HoldsSaves();
 		std::unique_lock l{ lock };
-		const auto       missed = book.Unanswered(Clock::now());
+		const auto       now = Clock::now();
+		const auto       missed = book.Unanswered(now);
+		const bool       save = !holds && built.Due(now, book.SinceSave(now));
+		if (save) {
+			built.Refused(now);  // until the save begins (OnPreSave): asked again only after a while
+		}
 		if (!holds) {
 			hold.Revoke();  // up again: the rule's autosave of that down, never made, is not one of the next down's
 		}
 		l.unlock();
+		if (save) {
+			Ask(Why::kBuilt, { .survival = Survival(), .down = Downed::IsDown(), .dead = Dead() });
+		}
 		if (missed != Why::kNone) {
 			REX::WARN("Save: the game made no autosave in {} s for the one asked for {} ({}; the game's queued save tasks {:08X})",
 				std::chrono::duration_cast<std::chrono::seconds>(AutoSaveRules::ANSWER_TIME).count(), Reason(missed), LifeFacts(), QueuedTasks());
@@ -498,11 +515,12 @@ namespace AutoSave
 		const auto now = Clock::now();
 		std::unique_lock l{ lock };
 		const auto       whose = book.Began(now);
+		built.Clear();
 		saveBegan = now;
 		l.unlock();
 		REX::INFO("Save: {} begins ({})", AutoSaveRules::Label(a_name), AutoSaveRules::WhyName(whose));
 		// Nothing stops a save once it begins: told, should the game make one of ours that should have been taken back.
-		if (whose != Why::kNone && (Dead() || (whose == Why::kTeleport && Downed::IsDown()))) {
+		if (whose != Why::kNone && (Dead() || (whose != Why::kDown && Downed::IsDown()))) {
 			REX::ERROR("Save: the autosave asked for {} begins with the player {}", Reason(whose), Dead() ? "dead" : "down");
 		}
 	}
@@ -520,6 +538,8 @@ namespace AutoSave
 	{
 		// A death loads the newest save: this line says which one it was.
 		REX::INFO("Save: loading {}", AutoSaveRules::Label(a_name));
+		std::scoped_lock l{ lock };
+		built.Clear();
 	}
 
 	std::string Describe()

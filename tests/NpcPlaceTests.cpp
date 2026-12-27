@@ -370,7 +370,7 @@ TEST("npc place: a joiner across Sanctuary from the host's Preston leaves theirs
 {
 	Session s;
 	auto&   joiner = s.joiner;
-	joiner.player = Off(SANCTUARY, 5000.0f);
+	joiner.player = Off(SANCTUARY, 7000.0f);
 	joiner.npcs[PRESTON] = LoadedAt(IN_THE_MUSEUM);
 	s.HostStands(SANCTUARY);
 	s.HostRuns({ PRESTON });

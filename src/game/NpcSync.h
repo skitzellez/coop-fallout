@@ -23,9 +23,14 @@ namespace NpcSync
 
 	void ApplyOwners(const std::vector<Protocol::ActorOwner>& a_owners);
 	void ApplyStates(const std::vector<Protocol::ActorState>& a_states);
+	void ApplySeats(const std::vector<Protocol::ActorSeat>& a_seats);  // the furniture friends' NPCs use (NpcSeats.h)
 
 	// Whether the actor is our own current companion (it follows us, whoever runs it elsewhere).
 	[[nodiscard]] bool IsOurCompanion(RE::Actor* a_actor);
+
+	// Whether the actor is our copy of a living settler the host's game made: what a player here puts in it never reaches the host's
+	// settler and goes with the copy, and what it wears is lent (CompanionGear.h), so the trade window moves nothing (Equipment).
+	[[nodiscard]] bool HostsSettlerHere(RE::Actor* a_actor);
 
 	// Whether our game runs this NPC.
 	[[nodiscard]] bool RunsLocally(std::uint32_t a_refId);
@@ -55,6 +60,8 @@ namespace NpcSync
 	// A friend's status named the NPC they talk to (0: none), or the friend left.
 	void OnPeerTalk(std::uint32_t a_player, std::uint32_t a_talkingTo);
 	void OnPeerGone(std::uint32_t a_player);
+	// Whether a friend is in a conversation with the NPC now, by their status.
+	[[nodiscard]] bool PeerTalksTo(std::uint32_t a_npc);
 
 	// The NPC fired in its owner's world: play the firing animation on our copy, with the sound of the
 	// owner's copy's gun (Shot::sound).

@@ -4,6 +4,7 @@
 #include "Config.h"
 #include "game/GameStop.h"
 #include "game/HeightArrow.h"
+#include "game/FriendMap.h"
 #include "game/HookChain.h"
 #include "game/Hud.h"
 #include "game/UiPanel.h"
@@ -59,6 +60,8 @@ namespace Compass
 			float         x;        // on the compass
 			bool          pinned;   // off to the side or behind: shown at the edge, dimmer
 			PingGestures::Level arrow = PingGestures::Level::kSame;  // a friend's only
+			bool                down = false;                        // ...theirs: red, and it pulses
+			std::string         label;                               // ...their name and how far they are
 		};
 
 		// What each marker was last given (UI thread only): a value that has not changed is not written
@@ -66,10 +69,13 @@ namespace Compass
 		struct Placed
 		{
 			float x = 0.0f;
-			bool  pinned = false;
 			bool  visible = false;
 			PingGestures::Level arrow = PingGestures::Level::kSame;
+			bool        down = false;
+			double      alpha = 0.0;
 		};
+
+		std::atomic<bool> inArmorHud{ false };  // the power armor HUD is up
 
 		using AdvanceFn = void (*)(RE::IMenu*, float, std::uint64_t);
 
@@ -184,9 +190,121 @@ namespace Compass
 			Draw(a_graphics, "lineTo", { GValue(0.0), GValue(side * 18.0) });
 		}
 
+		constexpr std::uint32_t DOWN_COLOR = 0xFF3B30;
+		constexpr double        SCALE = 1.5;     // a friend's shape, of the map's
+		constexpr double        PINNED = 0.75;   // off to the side or behind
+		constexpr double        LABEL_Y = -36.0; // the top of a friend's words, over their mark
+
+		// A friend's mark on the compass: their shape in their color (red while they are down), large, with a white edge and a
+		// black one round it, over whatever of the game's own is there; and an arrow at its side when they are above or below.
+		void DrawFriend(GValue& a_mark, std::uint32_t a_playerId, PingGestures::Level a_arrow, bool a_down)
+		{
+			GValue shape, graphics;
+			const GValue name{ "f4mpShape" };
+			if (!a_mark.Invoke("getChildByName", &shape, &name, 1) || !shape.IsDisplayObject() || !shape.GetMember("graphics", &graphics)) {
+				return;
+			}
+			const auto&  marker = MarkerOf(a_playerId);
+			const GValue fill{ a_down ? DOWN_COLOR : marker.color };
+			Draw(graphics, "clear", {});
+			for (const bool edge : { true, false }) {  // the black edge under all of it first
+				Draw(graphics, "lineStyle", { GValue(edge ? 4.0 : 1.4), GValue(edge ? 0x000000u : 0xFFFFFFu), GValue(1.0) });
+				Draw(graphics, "beginFill", { fill, GValue(1.0) });
+				DrawShape(graphics, marker.shape);
+				if (a_arrow != PingGestures::Level::kSame) {
+					const double side = a_arrow == PingGestures::Level::kAbove ? -1.0 : 1.0;  // y grows downwards
+					Draw(graphics, "moveTo", { GValue(15.0), GValue(side * 6.0) });
+					Draw(graphics, "lineTo", { GValue(20.0), GValue(side * -4.0) });
+					Draw(graphics, "lineTo", { GValue(10.0), GValue(side * -4.0) });
+					Draw(graphics, "lineTo", { GValue(15.0), GValue(side * 6.0) });
+				}
+				Draw(graphics, "endFill", {});
+			}
+		}
+
+		// A friend's mark: a Sprite with their shape.
+		std::optional<GValue> MakeFriend(Scaleform::GFx::Movie* a_movie)
+		{
+			GValue mark, shape;
+			a_movie->CreateObject(&mark, "flash.display.Sprite");
+			a_movie->CreateObject(&shape, "flash.display.Shape");
+			if (!mark.IsDisplayObject() || !shape.IsDisplayObject()) {
+				return std::nullopt;
+			}
+			mark.SetMember("mouseEnabled", GValue(false));
+			mark.SetMember("mouseChildren", GValue(false));
+			shape.SetMember("name", GValue("f4mpShape"));
+			shape.SetMember("scaleX", GValue(SCALE));
+			shape.SetMember("scaleY", GValue(SCALE));
+			if (!mark.Invoke("addChild", nullptr, &shape, 1)) {
+				return std::nullopt;
+			}
+			return mark;
+		}
+
 		std::string ChildName(std::uint64_t a_key)
 		{
 			return std::format("{}{}", (a_key >> 32) ? "f4mpPing" : "f4mpMarker", static_cast<std::uint32_t>(a_key));
+		}
+
+		// Where a friend's words go, as parts of the screen: over their mark, by our own menu (UiPingHud). On the game's HUD a
+		// text of ours is drawn only where the game redraws, which over the bar is just up to its icons' tops.
+		struct Told
+		{
+			std::vector<Label>                    labels;
+			std::chrono::steady_clock::time_point at{};
+		};
+		std::mutex toldLock;
+		Told       told;
+
+		double Number(const GValue& a_object, const char* a_name, double a_default)
+		{
+			GValue value;
+			return a_object.GetMember(a_name, &value) && value.IsNumber() ? value.GetNumber() : a_default;
+		}
+
+		// Whether the compass itself can be seen: the game fades or hides it, or the group it is in (a scope, a cutscene).
+		bool Seen(const GValue& a_compass)
+		{
+			GValue at = a_compass;
+			double alpha = 1.0;
+			for (int i = 0; i < 4 && at.IsDisplayObject(); ++i) {
+				GValue visible;
+				if (at.GetMember("visible", &visible) && visible.IsBoolean() && !visible.GetBoolean()) {
+					return false;
+				}
+				alpha *= Number(at, "alpha", 1.0);
+				GValue parent;
+				if (!at.GetMember("parent", &parent)) {
+					break;
+				}
+				at = parent;
+			}
+			return alpha > 0.4;
+		}
+
+		void TellLabels(Scaleform::GFx::Movie* a_movie, GValue& a_compass, const std::vector<Target>& a_targets)
+		{
+			Told now;
+			now.at = std::chrono::steady_clock::now();
+			const auto frame = Hud::ScreenFrame(*a_movie);
+			if (Seen(a_compass) && frame.x2 > frame.x1 && frame.y2 > frame.y1) {
+				for (const auto& target : a_targets) {
+					if (target.ping || target.label.empty()) {
+						continue;
+					}
+					const GValue at[]{ GValue(static_cast<double>(target.x)), GValue(LABEL_Y) };
+					GValue       point, spot;
+					a_movie->CreateObject(&point, "flash.geom.Point", at, 2);
+					if (!point.IsObject() || !a_compass.Invoke("localToGlobal", &spot, &point, 1) || !spot.IsObject()) {
+						break;
+					}
+					now.labels.push_back({ static_cast<float>((Number(spot, "x", 0.0) - frame.x1) / (frame.x2 - frame.x1)),
+						static_cast<float>((Number(spot, "y", 0.0) - frame.y1) / (frame.y2 - frame.y1)), target.down ? DOWN_COLOR : 0xFFFFFFu, target.label });
+				}
+			}
+			std::scoped_lock l{ toldLock };
+			told = std::move(now);
 		}
 
 		// The marker on the compass, if it's there.
@@ -203,18 +321,31 @@ namespace Compass
 
 		// The marker, outlined in black so it stands out from the HUD, centered on (0, 0): a friend's shape filled in
 		// their color, or a ping, a ring in the pinger's color round a dot (it fits round the pinger's own shape).
-		std::optional<GValue> MakeShape(Scaleform::GFx::Movie* a_movie, GValue& a_compass, std::uint64_t a_key, PingGestures::Level a_arrow)
+		std::optional<GValue> MakeShape(Scaleform::GFx::Movie* a_movie, GValue& a_compass, std::uint64_t a_key, const Target& a_target)
 		{
 			const auto& marker = MarkerOf(static_cast<std::uint32_t>(a_key));
+			const auto  name = ChildName(a_key);
+			if (!(a_key >> 32)) {
+				auto mark = MakeFriend(a_movie);
+				if (!mark) {
+					return std::nullopt;
+				}
+				mark->SetMember("name", GValue(name.c_str()));
+				DrawFriend(*mark, a_target.id, a_target.arrow, a_target.down);
+				if (!a_compass.Invoke("addChild", nullptr, &*mark, 1)) {
+					return std::nullopt;
+				}
+				++made;
+				return mark;
+			}
 			GValue shape;
 			a_movie->CreateObject(&shape, "flash.display.Shape");
 			GValue graphics;
 			if (!shape.IsDisplayObject() || !shape.GetMember("graphics", &graphics)) {
 				return std::nullopt;
 			}
-			const auto name = ChildName(a_key);
 			shape.SetMember("name", GValue(name.c_str()));
-			if (a_key >> 32) {
+			{
 				Draw(graphics, "lineStyle", { GValue(4.5), GValue(0x101010u), GValue(0.9) });
 				Draw(graphics, "drawCircle", { GValue(0.0), GValue(0.0), GValue(10.0) });
 				Draw(graphics, "lineStyle", { GValue(2.5), GValue(marker.color), GValue(1.0) });
@@ -223,8 +354,6 @@ namespace Compass
 				Draw(graphics, "beginFill", { GValue(marker.color), GValue(1.0) });
 				Draw(graphics, "drawCircle", { GValue(0.0), GValue(0.0), GValue(3.0) });
 				Draw(graphics, "endFill", {});
-			} else {
-				DrawPlayerMark(graphics, static_cast<std::uint32_t>(a_key), a_arrow);
 			}
 			if (!a_compass.Invoke("addChild", nullptr, &shape, 1)) {
 				return std::nullopt;
@@ -255,29 +384,34 @@ namespace Compass
 				const auto key = KeyOf(target.id, target.ping);
 				auto       shape = FindShape(compass, key);
 				if (!shape) {
-					shape = MakeShape(movie, compass, key, target.arrow);
+					shape = MakeShape(movie, compass, key, target);
 					if (!shape) {
 						continue;
 					}
 					a_surface.markerIds.insert(key);
 					a_surface.placed.erase(key);  // a fresh shape: everything below is written once
-					a_surface.placed[key].arrow = target.arrow;
+					auto& fresh = a_surface.placed[key];
+					fresh.arrow = target.arrow;
+					fresh.down = target.down;
 					shape->SetMember("y", GValue(0.0));
 				}
 				auto& was = a_surface.placed[key];
-				if (was.arrow != target.arrow) {
-					if (GValue graphics; shape->GetMember("graphics", &graphics)) {
-						DrawPlayerMark(graphics, target.id, target.arrow);
-					}
+				if (was.arrow != target.arrow || was.down != target.down) {
+					DrawFriend(*shape, target.id, target.arrow, target.down);
 					was.arrow = target.arrow;
+					was.down = target.down;
 				}
 				if (was.x != target.x) {
 					shape->SetMember("x", GValue(static_cast<double>(target.x)));
 					was.x = target.x;
 				}
-				if (!was.visible || was.pinned != target.pinned) {
-					shape->SetMember("alpha", GValue(target.pinned ? 0.5 : 1.0));
-					was.pinned = target.pinned;
+				// A downed friend's never dims at the edge: it pulses wherever they are.
+				const double alpha = target.down   ? CompassGuide::Pulse(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()) :
+				                     target.pinned ? (target.ping ? 0.5 : PINNED) :
+				                                     1.0;
+				if (!was.visible || was.alpha != alpha) {
+					shape->SetMember("alpha", GValue(alpha));
+					was.alpha = alpha;
 				}
 				if (!was.visible) {
 					shape->SetMember("visible", GValue(true));
@@ -298,6 +432,10 @@ namespace Compass
 				}
 			}
 			a_surface.shown = visible;
+			// In power armor the HUD's own compass is hidden, and the armor's tells them.
+			if (&a_surface == &armorCompass || !inArmorHud) {
+				TellLabels(movie, compass, a_targets);
+			}
 		}
 
 		// The markers are written from inside the HUD menu's own AdvanceMovie, after the engine's update of
@@ -417,24 +555,39 @@ namespace Compass
 			}
 			const auto here = PlaceOf(*cell);
 			const auto& position = player->data.location;
-			const float heading = player->data.angle.z * 180.0f / std::numbers::pi_v<float>;
-			const auto  add = [&](std::uint32_t a_id, bool a_ping, float a_x, float a_y, PingGestures::Level a_arrow = PingGestures::Level::kSame) {
+			// The way the camera looks, which the game's own compass shows: in third person it turns round a player who stands
+			// still, and marks placed by the body's heading stayed behind.
+			const auto  look = Party::LookNow(player).direction;
+			const float heading = (std::hypot(look.x, look.y) > 0.01f ? std::atan2(look.x, look.y) : player->data.angle.z) * 180.0f / std::numbers::pi_v<float>;
+			const auto  add = [&](std::uint32_t a_id, bool a_ping, float a_x, float a_y, PingGestures::Level a_arrow = PingGestures::Level::kSame, bool a_down = false, const std::string& a_label = {}) {
 				const float dx = a_x - position.x;
 				const float dy = a_y - position.y;
 				if (dx * dx + dy * dy < 1.0f) {
-					if (a_arrow != PingGestures::Level::kSame) {
-						targets.push_back({ a_id, a_ping, 0.0f, false, a_arrow });  // straight above or below: no way to turn to
+					if (!a_ping) {
+						targets.push_back({ a_id, a_ping, 0.0f, false, a_arrow, a_down, a_label });  // straight above or below: no way to turn to
 					}
 					return;
 				}
 				const float bearing = std::atan2(dx, dy) * 180.0f / std::numbers::pi_v<float>;
 				const float x = WrapDegrees(bearing - heading) * PIXELS_PER_DEGREE;
-				targets.push_back({ a_id, a_ping, std::clamp(x, -HALF_WIDTH, HALF_WIDTH), std::abs(x) > HALF_WIDTH, a_arrow });
+				targets.push_back({ a_id, a_ping, std::clamp(x, -HALF_WIDTH, HALF_WIDTH), std::abs(x) > HALF_WIDTH, a_arrow, a_down, a_label });
 			};
 			for (const auto& info : friends) {
-				if (info.state && std::pair{ info.state->cell, info.state->worldspace } == here) {
-					add(info.id, false, info.state->x, info.state->y, FriendArrow(info.id, info.state->cell, info.state->worldspace, info.state->z));
+				if (!info.state) {
+					continue;
 				}
+				const auto& state = *info.state;
+				const auto  way = FriendMap::WayTo(state);
+				if (!way) {
+					continue;
+				}
+				const auto  x = static_cast<float>(way->at.x);
+				const auto  y = static_cast<float>(way->at.y);
+				const bool  them = way->where == CompassGuide::Where::kHere;
+				const float dz = them ? state.z - position.z : 0.0f;
+				const float units = std::sqrt((x - position.x) * (x - position.x) + (y - position.y) * (y - position.y) + dz * dz);
+				add(info.id, false, x, y, them ? FriendArrow(info.id, state.cell, state.worldspace, state.z) : PingGestures::Level::kSame, info.downed,
+					Text::Format(CompassGuide::TextKey(way->where, info.downed), { { "name", info.name }, { "m", CompassGuide::Metres(units) } }));
 			}
 			// Pings (our own too) in our cell or worldspace, in the pinger's color (Party, PingRules::LIFETIME).
 			for (const auto& ping : Party::PingMarkers()) {
@@ -457,7 +610,9 @@ namespace Compass
 		}
 		Seen(frameThreads);
 		// Out of power armor its HUD is gone and shows nothing: its count of markers is set so (Stopped).
-		if (armorStopped.Frame(hudCompass.advances.load(), armorCompass.advances.load())) {
+		const bool noArmorHud = armorStopped.Frame(hudCompass.advances.load(), armorCompass.advances.load());
+		inArmorHud = !noArmorHud && armorCompass.advances.load() != 0;
+		if (noArmorHud) {
 			armorCompass.shown = 0;
 		}
 		if (OtherMenuOpen()) {
@@ -513,6 +668,13 @@ namespace Compass
 		DrawShape(a_graphics, marker.shape);
 		DrawArrow(a_graphics, a_arrow);
 		Draw(a_graphics, "endFill", {});
+	}
+
+	std::vector<Label> Labels()
+	{
+		std::scoped_lock l{ toldLock };
+		// From the HUD's last update: with it stopped (a menu, a load), nobody's.
+		return std::chrono::steady_clock::now() - told.at < std::chrono::milliseconds(250) ? told.labels : std::vector<Label>{};
 	}
 
 	std::string Describe()

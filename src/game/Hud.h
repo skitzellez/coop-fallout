@@ -40,5 +40,17 @@ namespace Hud
 	// and must be read. Any thread.
 	void NotifyToRead(const std::string& a_message);
 
+	// The whole window, in a movie's own units: more than what the movie shows (Movie::GetVisibleFrameRect) where the game
+	// keeps one 16:9 in the middle of a wider window, as its HUD on a split screen (the middle 1280 of 2560 by 720). From
+	// inside the movie's own update.
+	struct Rect
+	{
+		float x1 = 0.0f;
+		float y1 = 0.0f;
+		float x2 = 0.0f;
+		float y2 = 0.0f;
+	};
+	[[nodiscard]] Rect ScreenFrame(const Scaleform::GFx::Movie& a_movie);
+
 	[[nodiscard]] std::string Describe();
 }

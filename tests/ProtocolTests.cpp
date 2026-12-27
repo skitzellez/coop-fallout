@@ -271,6 +271,37 @@ TEST("protocol: Hello round trips, including identity")
 	CHECK(old->identity == 0);
 }
 
+TEST("protocol: a hello names its game version only when it isn't 1.11.240, and an older server refuses one that does")
+{
+	auto       hello = MakeHello();
+	const auto plain = Encode(hello);
+	CHECK(DecodeHello(plain)->gameVersion.empty());
+	hello.gameVersion = "1.11.191";
+	const auto named = Encode(hello);
+	const auto back = DecodeHello(named);
+	REQUIRE(back);
+	CHECK(back->gameVersion == "1.11.191");
+	CHECK(back->plugins == hello.plugins);
+	CHECK(back->proof == hello.proof);
+	// The same bytes but for the old list's place, where every server before this takes only 0, and the version at the end.
+	REQUIRE(named.size() > plain.size());
+	std::vector<std::size_t> differ;
+	for (std::size_t i = 0; i < plain.size(); ++i) {
+		if (plain[i] != named[i]) {
+			differ.push_back(i);
+		}
+	}
+	REQUIRE(differ.size() == 1);
+	CHECK(plain[differ[0]] == 0);
+	CHECK(named[differ[0]] == 1);
+	auto cut = named;
+	cut.pop_back();
+	CHECK(!DecodeHello(cut));
+	auto other = plain;
+	other[differ[0]] = 2;
+	CHECK(!DecodeHello(other));
+}
+
 TEST("protocol: a hello of another major.minor is read up to its mod version; one of ours whatever the patch")
 {
 	const auto own = *VersionCheck::Parse(VersionCheck::OWN);
@@ -316,14 +347,15 @@ namespace
 	{
 		return a.sequence == b.sequence && a.cell == b.cell && a.worldspace == b.worldspace && a.x == b.x && a.y == b.y &&
 		       a.z == b.z && a.heading == b.heading && a.speed == b.speed && a.moveMode == b.moveMode && a.flags == b.flags && a.sentMs == b.sentMs &&
-		       a.direction == b.direction && a.pitch == b.pitch;
+		       a.direction == b.direction && a.pitch == b.pitch &&
+		       a.platform == b.platform && a.platformNode == b.platformNode && a.px == b.px && a.py == b.py && a.pz == b.pz;
 	}
 
 	bool SameActorState(const ActorState& a, const ActorState& b)
 	{
 		return a.refId == b.refId && a.cell == b.cell && a.worldspace == b.worldspace && a.x == b.x && a.y == b.y &&
 		       a.z == b.z && a.heading == b.heading && a.speed == b.speed && a.moveMode == b.moveMode && a.flags == b.flags && a.direction == b.direction &&
-		       a.gait == b.gait && a.gaitRate == b.gaitRate && a.aimPitch == b.aimPitch && a.sentMs == b.sentMs;
+		       a.gait == b.gait && a.gaitRate == b.gaitRate && a.aimPitch == b.aimPitch && a.aimTurn == b.aimTurn && a.sentMs == b.sentMs;
 	}
 }
 
@@ -1140,11 +1172,11 @@ TEST("protocol: an NPC state carries its owner's graph's gait and clip rate, a p
 		REQUIRE(out->size() == 1);
 		CHECK(SameActorState(out->front(), in));
 	}
-	// The layout is unchanged by what the gait means: one state is 44 bytes after the type and count (39 before the
-	// owner's clock, sentMs, came; 43 before its life, down or up, came in 0.29).
+	// The layout is unchanged by what the gait means: one state is 45 bytes after the type and count (39 before the
+	// owner's clock, sentMs, came; 43 before its life, down or up, came in 0.29; 44 before its aim's turn).
 	const auto one = Encode(std::vector<ActorState>{ MakeActorState(0) }, MT::kActorStates);
 	const auto two = Encode(std::vector<ActorState>{ MakeActorState(0), MakeActorState(1) }, MT::kActorStates);
-	CHECK(two.size() - one.size() == 44);
+	CHECK(two.size() - one.size() == 45);
 }
 
 TEST("protocol: ActorStates round trip with both message types")
@@ -1268,7 +1300,7 @@ TEST("protocol: Shot round trips, for the player and for an NPC")
 		CHECK(!IsDataFileForm(0));
 
 		for (const auto action : { ShotAction::kReload, ShotAction::kAimStart, ShotAction::kAimStop, ShotAction::kLightOn, ShotAction::kLightOff, ShotAction::kPoint, ShotAction::kCheer, ShotAction::kClap, ShotAction::kThrow, ShotAction::kDrinkStart,
-			 ShotAction::kDrinkStop, ShotAction::kHugRight, ShotAction::kHugLeft, ShotAction::kHighFive, ShotAction::kHandLeft, ShotAction::kHandRight, ShotAction::kLetGo }) {
+			 ShotAction::kDrinkStop, ShotAction::kHugRight, ShotAction::kHugLeft, ShotAction::kHighFive, ShotAction::kHandLeft, ShotAction::kHandRight, ShotAction::kLetGo, ShotAction::kEmoteFirst, ShotAction::kEmoteLast, ShotAction::kEmoteUp, ShotAction::kEmoteOver }) {
 			const auto other = DecodeShot(Encode(Shot{ 4, 0, action }, type));
 			REQUIRE(other);
 			CHECK(other->action == action);
@@ -2932,8 +2964,55 @@ TEST("protocol: an Activation of a built piece carries its builder and what the 
 		longer.push_back(0);
 		CHECK(!DecodeActivation(longer));
 		// A plugin's reference is sent as before, with no builder: what an old peer reads.
-		CHECK(Encode(Activation{ 2, 0x000A1B2C, 3, BuiltWant::kOpen }, type).size() == 1 + 4 + 4);
+		CHECK(Encode(Activation{ 2, 0x000A1B2C, 3, BuiltWant::kOpen }, type).size() == 1 + 4 + 4 + 1);
 	}
+}
+
+TEST("protocol: a press says which floor of a lift it goes to, and a floor there is none of, or none said, is refused")
+{
+	for (const auto type : { MT::kReportActivation, MT::kActivation }) {
+		for (const auto floor : { LiftFloor::kNone, LiftFloor::kBottom, LiftFloor::kTop }) {
+			const Activation in{ .playerId = 2, .refId = 0x000A1B2C, .floor = floor };
+			const auto       out = DecodeActivation(Encode(in, type));
+			REQUIRE(out);
+			CHECK(*out == in);
+		}
+		auto packet = Encode(Activation{ .playerId = 2, .refId = 0x000A1B2C }, type);
+		packet.back() = 3;
+		CHECK(!DecodeActivation(packet));
+		packet.pop_back();
+		CHECK(!DecodeActivation(packet));
+	}
+}
+
+TEST("protocol: what a player stands on is a reference every game has, a printable node and a place near it, or nothing at all")
+{
+	const auto reads = [](const PlayerState& a_state) { return DecodePlayerState(Encode(a_state)).has_value(); };
+	auto       none = MakeState(1);
+	none.platform = 0;
+	none.platformNode.clear();
+	none.px = none.py = none.pz = 0.0f;
+	const auto packet = Encode(none);
+	const auto out = DecodePlayerState(packet);
+	REQUIRE(out);
+	CHECK(SameState(*out, none));
+	CHECK(packet.size() < Encode(MakeState(1)).size());  // nothing of it on the wire but the 0
+	CHECK(reads(MakeState(1)));
+
+	const auto with = [](auto a_change) {
+		auto state = MakeState(1);
+		a_change(state);
+		return state;
+	};
+	CHECK(reads(with([](auto& s) { s.platformNode.clear(); })));
+	CHECK(!reads(with([](auto& s) { s.platform = 0xFF000123; })));
+	CHECK(!reads(with([](auto& s) { s.platformNode = "Car\xC3\xA9"; })));
+	// A control character is dropped as any string is read; one that got past it is refused here.
+	CHECK(!with([](auto& s) { s.platformNode = "Car\n"; }).PlatformValid());
+	CHECK(!reads(with([](auto& s) { s.px = std::numeric_limits<float>::quiet_NaN(); })));
+	CHECK(!reads(with([](auto& s) { s.py = std::numeric_limits<float>::infinity(); })));
+	CHECK(!reads(with([](auto& s) { s.pz = PlayerState::MAX_PLATFORM_OFFSET + 1.0f; })));
+	CHECK(!with([](auto& s) { s.platformNode = std::string(PlayerState::MAX_PLATFORM_NODE + 1, 'n'); }).PlatformValid());
 }
 
 TEST("protocol: BuiltStates round trip, and refuse an empty list, a world reference, an open past 1 and a trailing byte")

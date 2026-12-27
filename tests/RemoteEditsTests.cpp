@@ -81,14 +81,14 @@ TEST("remote edits: a friend's kill kills anyone but our own story's unique or e
 TEST("remote edits: a friend's companion is brought to us only beside its owner's stand-in")
 {
 	CHECK(OwnerNear(0.0f));
-	CHECK(OwnerNear(1500.0f));
-	CHECK(!OwnerNear(1501.0f));
+	CHECK(OwnerNear(8192.0f));
+	CHECK(!OwnerNear(8193.0f));
 	CHECK(!OwnerNear(NaN));
 	CHECK(!OwnerNear(INF));
 
 	const Spot dogmeat{ 0, 0x3C, 1000.0f, 1000.0f, 0.0f };
 	CHECK(OwnerNear(Spot{ 0, 0x3C, 1300.0f, 1400.0f, 0.0f }, dogmeat));
-	CHECK(!OwnerNear(Spot{ 0, 0x3C, 9000.0f, 1000.0f, 0.0f }, dogmeat));  // the owner is across the map
+	CHECK(!OwnerNear(Spot{ 0, 0x3C, 19000.0f, 1000.0f, 0.0f }, dogmeat));  // the owner is across the map
 	CHECK(!OwnerNear(Spot{ 0x1F00, 0, 1000.0f, 1000.0f, 0.0f }, dogmeat));  // inside somewhere: the same numbers are nowhere near
 	CHECK(!OwnerNear(std::nullopt, dogmeat));  // never heard from
 }

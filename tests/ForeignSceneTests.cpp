@@ -211,3 +211,44 @@ TEST("foreign scene: our E seen a look after the menu opened still makes it ours
 	CHECK(watch.Update(facts, T0 + ForeignScene::GRACE) == Verdict::kKeep);
 	CHECK(watch.Stops() == 0);
 }
+
+TEST("foreign scene: the player who stands by the NPC plays, whoever's game runs it")
+{
+	using ForeignScene::FAR;
+	using ForeignScene::OursToPlay;
+	CHECK(OursToPlay({ .ours = 150.0f }));                                        // the friend is in another place
+	CHECK(OursToPlay({ .ours = 150.0f, .theirs = 2500.0f }));                     // Sturges, the host across the settlement
+	CHECK(OursToPlay({ .ours = 150.0f, .theirs = 400.0f }));                      // both there, ours in front of him
+	CHECK(!OursToPlay({ .ours = 300.0f, .theirs = 200.0f }));
+	CHECK(!OursToPlay({ .ours = 200.0f, .theirs = 300.0f }));                     // as near: whose game runs him
+	CHECK(!OursToPlay({ .ours = 900.0f }));                                       // not there ourselves
+	CHECK(!OursToPlay({ .ours = 150.0f, .theirs = 400.0f, .theirsTalking = true }));
+	CHECK(!OursToPlay({ .ours = 150.0f, .movedOn = true }));                      // the friend had that talk
+	CHECK(!OursToPlay({ .ours = 150.0f, .theirs = 900.0f, .sessions = true }));   // the friend walks with Codsworth
+	CHECK(OursToPlay({ .ours = 150.0f, .theirs = 2500.0f, .sessions = true }));
+
+	auto facts = Theirs();
+	facts.oursToPlay = true;
+	ForeignScene::Watch watch;
+	CHECK(watch.Update(facts, T0) == Verdict::kKeep);
+	CHECK(watch.Update(facts, T0 + 60s) == Verdict::kKeep);
+}
+
+TEST("foreign scene: only one of the two games keeps the NPC, and beside a friend as near the scene stands a while")
+{
+	using ForeignScene::YieldsTo;
+	for (const auto& [ours, theirs] : { std::pair{ 100.0f, 600.0f }, { 600.0f, 100.0f }, { 200.0f, 250.0f }, { 5000.0f, 300.0f }, { 650.0f, 2000.0f } }) {
+		CHECK(!(ForeignScene::OursToPlay({ .ours = ours, .theirs = theirs }) && YieldsTo(ours, theirs)));
+		if (ForeignScene::OursToPlay({ .ours = ours, .theirs = theirs })) {
+			CHECK(YieldsTo(theirs, ours));  // the other game, looking at the same two
+		}
+	}
+	CHECK(!YieldsTo(5000.0f, 5000.0f));
+
+	auto facts = Theirs();
+	facts.beside = true;
+	ForeignScene::Watch watch;
+	CHECK(watch.Update(facts, T0) == Verdict::kWait);
+	CHECK(watch.Update(facts, T0 + 19s) == Verdict::kWait);
+	CHECK(watch.Update(facts, T0 + 20s) == Verdict::kStop);
+}

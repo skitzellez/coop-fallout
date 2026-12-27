@@ -2320,6 +2320,42 @@ TEST("server world: a help-up reaches only a player whose game says they are dow
 	CHECK(f.LoggedSoon(std::format("refused player {}'s help-up from far away", mallory)));
 }
 
+TEST("server world: a friend aboard the same flight helps up a player whose own game flies it thousands of units away")
+{
+	Fixture    f;
+	const auto alice = JoinAs(f, 1, "Alice");
+	const auto bob = JoinAs(f, 2, "Bob");
+	f.fake->Deliver(1, StateAt(1, 401.0f, 0.0f));
+	f.fake->Deliver(2, StateAt(1, -7290.0f, 0.0f));
+	const auto rides = [&](PeerId a_key, std::uint32_t a_vehicle, std::uint16_t a_alias, Protocol::RideSeat a_seat) {
+		Protocol::Ride ride;
+		ride.seat = a_seat;
+		if (a_seat != Protocol::RideSeat::kNone) {
+			ride.vehicle = a_vehicle, ride.quest = 0x05D3DE, ride.alias = a_alias;
+		}
+		f.fake->Deliver(a_key, Protocol::Encode(ride, MT::kReportRide));
+	};
+	Protocol::PlayerStatus status;
+	status.downed = true;
+	f.fake->Deliver(2, Protocol::Encode(status, MT::kReportStatus));
+	const auto helped = [&] {
+		Clear(f, { 1, 2 });
+		f.fake->Deliver(1, Protocol::Encode(Protocol::Revive{ bob }, MT::kRevive));
+		return Count(Received(f, 2), MT::kRevived);
+	};
+
+	CHECK(helped() == 0);  // no ride told: far apart
+	rides(2, 0xFFB07102, 7, Protocol::RideSeat::kPassenger);
+	CHECK(helped() == 0);  // only one of them rides
+	rides(1, 0xFFB07101, 8, Protocol::RideSeat::kGunner);
+	CHECK(helped() == 0);  // another flight
+	rides(1, 0xFFB07101, 7, Protocol::RideSeat::kGunner);
+	CHECK(helped() == 1);  // the same flight, each in their own game's bird
+	rides(1, 0, 0, Protocol::RideSeat::kNone);
+	CHECK(helped() == 0);  // got off
+	CHECK(f.LoggedSoon(std::format("refused player {}'s help-up from far away", alice)));
+}
+
 TEST("server world: a death another player reports is believed only near them, and near where another game ran the NPC")
 {
 	Fixture    f;
@@ -5611,4 +5647,25 @@ TEST("server workshop: with three players, each friend's press on their copy's b
 	CHECK((presses[1] == Protocol::Activation{ carol, 0xFF001234, alice, Protocol::BuiltWant::kPart, 0x03000BE1 }));
 	CHECK(Count(Received(f, 2), MT::kActivation) == 0);  // each friend's car follows the builder's
 	CHECK(Count(Received(f, 3), MT::kActivation) == 0);
+}
+
+TEST("server world: the seats NPCs use are passed on from the game that runs them alone")
+{
+	Fixture f;
+	JoinAs(f, 1, "Alice");
+	JoinAs(f, 2, "Bob");
+	constexpr std::uint32_t STURGES = 0x0001A4D8;
+	constexpr std::uint32_t MARCY = 0x0001A4DA;
+	f.fake->Deliver(1, Protocol::Encode(std::vector<Protocol::ActorClaim>{ { STURGES, Protocol::ClaimReason::kUnowned } }));
+	Clear(f, { 1, 2 });
+
+	const Protocol::Seat bed{ .ref = 0, .base = 0x0004A0F5, .x = 10.0f, .y = 20.0f, .z = 30.0f };
+	f.fake->Deliver(1, Protocol::Encode(std::vector<Protocol::ActorSeat>{ { STURGES, bed, 1 }, { MARCY, bed, 0 } }, MT::kActorSeats));
+	const auto heard = Decoded(Received(f, 2), MT::kActorSeatsRelay, [](auto a_data) { return Protocol::DecodeActorSeats(a_data); });
+	REQUIRE(heard.size() == 1);
+	REQUIRE(heard[0].size() == 1);  // Marcy is not Alice's to speak for
+	CHECK(heard[0][0] == (Protocol::ActorSeat{ STURGES, bed, 1 }));
+	CHECK(Count(Received(f, 1), MT::kActorSeatsRelay) == 0);
+	f.fake->Deliver(2, Protocol::Encode(std::vector<Protocol::ActorSeat>{ { STURGES, {} } }, MT::kActorSeats));
+	CHECK(Count(Received(f, 1), MT::kActorSeatsRelay) == 0);
 }

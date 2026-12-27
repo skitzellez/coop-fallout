@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Protocol.h"
+#include "game/TogetherPose.h"
 #include "game/TogetherRules.h"
 
 #include <cstdint>
@@ -50,10 +51,24 @@ namespace Together
 	[[nodiscard]] std::optional<Place> PlaceOf(std::uint32_t a_player);
 
 	void OnPlayerLeft(std::uint32_t a_player);
+
+	// A friend boards a vertibird: what their figure plays ends now, before it is seated, so no later stop takes it out of its
+	// seat's pose. Nothing new is shown on it while they ride.
+	void OnFriendRides(std::uint32_t a_player);
 	// A save or a load comes: out of it first, so no save holds our player in one.
 	void BeforeSaveOrLoad();
 	void OnGameLoaded();
 	void Reset();  // the session ended
+
+	// ---- for the emotes (Emotes.cpp) ------------------------------------------------------------------------------------
+
+	[[nodiscard]] bool In();  // our player is in one with a friend
+	// Our player as they are now; hurt and drawn are the caller's to know.
+	[[nodiscard]] TogetherPose::Facts FactsNow(RE::PlayerCharacter* a_player);
+	[[nodiscard]] float               HealthNow(RE::PlayerCharacter* a_player);
+	// The view goes behind our player. False: it was there already.
+	bool ViewFromBehind();
+	void ViewBack(RE::PlayerCharacter* a_player);  // and through their eyes again
 
 	[[nodiscard]] std::string Describe();
 }

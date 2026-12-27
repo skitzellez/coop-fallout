@@ -300,7 +300,7 @@ namespace MenuIcons
 		}
 		++writes;
 		if (optCanvas.load()) {
-			const auto     frame = movie->GetVisibleFrameRect();
+			const auto     frame = Hud::ScreenFrame(*movie);
 			const MenuIconPlace::Stage stage{ frame.x1, frame.y1, frame.x2, frame.y2 };
 			std::string    signature;
 			std::vector<std::pair<Glyph, MenuIconPlace::Spot>> spots;
@@ -344,7 +344,7 @@ namespace MenuIcons
 			if (!direct) SetVisible(*layer, true);
 			layerVisible = true;
 		}
-		const auto     frame = movie->GetVisibleFrameRect();
+		const auto     frame = Hud::ScreenFrame(*movie);
 		const MenuIconPlace::Stage stage{ frame.x1, frame.y1, frame.x2, frame.y2 };
 		std::uint32_t  visible = 0;
 		std::set<std::uint32_t> seen;

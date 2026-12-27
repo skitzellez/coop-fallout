@@ -1,6 +1,7 @@
 #include "game/Snow.h"
 
 #include "Config.h"
+#include "game/HookChain.h"
 #include "game/SkyShow.h"
 #include "game/SnowRules.h"
 #include "game/WeatherFollow.h"
@@ -72,6 +73,128 @@ namespace Snow
 			wet = (std::max)(0.0f, wet - (WETS + DRIES) * std::clamp(a_seconds, 0.0f, 2.0f));
 		}
 
+		// What roofs keep out (the engine's cover map): the camera that draws it looks along the way the rain falls, which
+		// Precipitation's update leaves in three floats (+31F1A58, IDs 4799580 to 4799582). Ours goes in front of the function
+		// that aims it (+6B89E0, ID 2208824), at both its calls, and makes that way steeper while a weather of ours is up
+		// (SnowRules::CoverWay). The update writes it anew each frame.
+		const REL::ID COVER_WAY{ 4799580 };
+		const REL::ID AIM_COVER{ 2208824 };
+		using AimCoverFn = void (*)(void*, void*);
+		AimCoverFn    originalAim = nullptr;
+		std::uint32_t steeper = 0;
+		std::uint32_t aims = 0;        // the cover map aimed, in any weather
+		SnowRules::Way lastWay{};     // as the engine had it, the last time
+		float          lastBox = 0.0f;
+
+		// Whether a_weather is one of ours that something falls from.
+		bool Ours(const RE::TESWeather* a_weather)
+		{
+			const auto id = a_weather ? a_weather->GetFormID() : 0u;
+			return id != 0 && (SnowRules::Of(id) || SkyRules::Of(id));
+		}
+
+		void AimCover(void* a_this, void* a_camera)
+		{
+			const auto sky = RE::Sky::GetSingleton();
+			++aims;
+			lastWay = *reinterpret_cast<SnowRules::Way*>(COVER_WAY.address());
+			if (sky && (Ours(sky->currentWeather) || Ours(sky->lastWeather))) {
+				auto&      way = *reinterpret_cast<SnowRules::Way*>(COVER_WAY.address());
+				const auto to = SnowRules::CoverWay(way);
+				steeper += to.x != way.x || to.y != way.y ? 1 : 0;
+				way = to;
+			}
+			originalAim(a_this, a_camera);
+		}
+
+		// The box of what falls, set for the shader each frame (+4A84B0, ID 2199832, called from +6B9510+CB, ID 2208830). After
+		// the engine's work its place is made one the shader wraps right (SnowRules::Ahead: rain gains by it too), and what falls
+		// dry in a weather of ours is drawn short, not as a streak.
+		const REL::ID PLACE_FLAKES{ 2199832 };
+		using PlaceFlakesFn = void (*)(void*, void*, float, float, float, float, float);
+		PlaceFlakesFn originalPlace = nullptr;
+		const REL::ID LIGHTING{ 2712479 };     // +3E5DF60: a pointer; the sky's wetness is at +2F8 of what it points to
+		const REL::ID COVER_PLACE{ 2713095 };  // +3E71540: the cover map's matrix, as last drawn
+		std::uint32_t mended = 0;
+
+		void PlaceFlakes(void* a_geometry, void* a_camera, float a_seconds, float a_box, float a_density, float a_wind, float a_angle)
+		{
+			lastBox = a_box;
+			originalPlace(a_geometry, a_camera, a_seconds, a_box, a_density, a_wind, a_angle);
+			if (!a_geometry || !a_camera) {
+				return;
+			}
+			const auto property = *reinterpret_cast<std::byte**>(static_cast<std::byte*>(a_geometry) + 0x138);
+			const auto emitter = property ? *reinterpret_cast<std::byte**>(property + 0x70) : nullptr;
+			if (!emitter) {
+				return;
+			}
+			const auto offset = reinterpret_cast<float*>(emitter + 0xF28);  // its place, x y z
+			const auto way = reinterpret_cast<float*>(emitter + 0xF34);     // the way it fell in a fifteenth of a second
+			const auto sky = RE::Sky::GetSingleton();
+			// What falls from the weather before (it fades out for minutes): the engine draws the cover map anew only for what
+			// falls now, or while something is wet (+6B73B0, +6B8350), so once the player turns, the map of a while ago hides
+			// flakes in the open. A trace of wet, too little to see, keeps it drawn, and its place goes to these flakes too.
+			const bool fading = sky && sky->precip && a_geometry == *reinterpret_cast<void**>(reinterpret_cast<std::byte*>(sky->precip) + 0x88);
+			if (fading) {
+				constexpr float TRACE = 0.0005f;
+				auto&           wet = *reinterpret_cast<float*>(*reinterpret_cast<std::byte**>(LIGHTING.address()) + 0x2F8);
+				wet = (std::max)(wet, TRACE);
+				std::memcpy(emitter + 0xED0, reinterpret_cast<const void*>(COVER_PLACE.address()), 16 * sizeof(float));
+			}
+			const auto from = !sky ? nullptr : fading && sky->lastWeather ? sky->lastWeather : sky->currentWeather;
+			const auto weather = from ? from->GetFormID() : 0u;
+			const auto other = SkyRules::Of(weather);
+			const bool flakes = SnowRules::Of(weather) || (other && other->fall.dry);
+			for (int i = 0; i < 3; ++i) {
+				mended += offset[i] < 0.0f ? 1 : 0;
+				offset[i] = SnowRules::Ahead(offset[i], a_box);
+				way[i] *= flakes ? SnowRules::STREAK : 1.0f;
+			}
+		}
+
+		void HookPlace()
+		{
+			constexpr std::size_t CALL_STUB = 14;
+			const auto            call = HookChain::Site(2208830, 0xCB, PLACE_FLAKES.address());
+			const auto            found = HookChain::AtCall(call, PLACE_FLAKES.address());
+			auto&                 trampoline = REL::GetTrampoline();
+			if (!found.Chains() || trampoline.free_size() < CALL_STUB) {
+				REX::WARN("Snow: the box of flakes is not placed where 1.11.240 does it, or there is no room: parts of the view can stay without snow");
+				return;
+			}
+			HookChain::Note(found, "Snow: the box of flakes");
+			originalPlace = reinterpret_cast<PlaceFlakesFn>(found.target);
+			trampoline.write_call<5>(call, &PlaceFlakes);
+		}
+
+		void HookCover()
+		{
+			constexpr std::size_t CALL_STUB = 14;  // what a write_call<5> takes of the trampoline
+			struct Site
+			{
+				REL::ID     function;
+				std::size_t call;
+			};
+			const std::array sites{ Site{ REL::ID(2208812), 0x17F }, Site{ REL::ID(2208823), 0x4A } };  // +6B7360, +6B8350
+			std::array<std::uintptr_t, 2>   at{};
+			std::array<HookChain::Found, 2> found{};
+			for (std::size_t i = 0; i < sites.size(); ++i) {
+				at[i] = HookChain::Site(sites[i].function.id(), sites[i].call, AIM_COVER.address());
+				found[i] = HookChain::AtCall(at[i], AIM_COVER.address());
+			}
+			auto& trampoline = REL::GetTrampoline();
+			if (!found[0].Chains() || !found[1].Chains() || found[0].function != found[1].function || trampoline.free_size() < CALL_STUB * sites.size()) {
+				REX::WARN("Snow: the cover map's aim is not where 1.11.240 has it, or there is no room: tall houses keep slanted snow off whole streets");
+				return;
+			}
+			for (std::size_t i = 0; i < sites.size(); ++i) {
+				HookChain::Note(found[i], "Snow: the cover map's aim");
+				originalAim = reinterpret_cast<AimCoverFn>(found[i].target);
+				trampoline.write_call<5>(at[i], &AimCover);
+			}
+		}
+
 		// Out in the Commonwealth, where the sky is the one the weathers are for.
 		bool Outdoors()
 		{
@@ -102,7 +225,8 @@ namespace Snow
 			copy->data[kColumns].u = 4;
 			copy->data[kRows].u = 2;
 			copy->data[kType].u = TYPE_RAIN;
-			copy->data[kDensity].f = a_look.density;
+			copy->data[kBox].u = SnowRules::BOX;
+			copy->data[kDensity].f = SnowRules::Filled(a_look.density);
 			return copy;
 		}
 
@@ -137,7 +261,7 @@ namespace Snow
 			const auto set = [&](Data a_what, int a_value) { a_weather->weatherData[static_cast<std::size_t>(a_what)] = static_cast<std::int8_t>(a_value); };
 			a_weather->precipitationData = a_flakes;
 			set(Data::kWindSpeed, a_look.wind);
-			set(Data::kWindTurbulence, a_look.turbulence);
+			set(Data::kWindTurbulence, SnowRules::Sway(a_look.turbulence));
 			set(Data::kBeginPrecip, 0x80);
 			set(Data::kEndPrecip, 0xFF);
 			set(Data::kBeginThunder, 0);
@@ -206,7 +330,8 @@ namespace Snow
 			if (a_fall.what == SkyRules::Falls::kRain) {
 				made->materialName = a_rain->materialName;
 				made->particleTexture.textureName = a_rain->particleTexture.textureName;
-				for (const auto setting : { kStartRotation, kColumns, kRows }) {
+				made->data[kDensity].f = a_fall.density;  // rain keeps the engine's box: its drops are streaks, too thin to see farther
+				for (const auto setting : { kStartRotation, kColumns, kRows, kBox }) {
 					made->data[setting] = a_rain->data[setting];
 				}
 				made->data[kSizeX].f = a_rain->data[kSizeX].f * a_fall.size;
@@ -239,7 +364,7 @@ namespace Snow
 				spell.spell = nullptr;  // two of the records were radiation storms: ours only look and sound
 			}
 			set(Data::kWindSpeed, a_sky.wind);
-			set(Data::kWindTurbulence, a_sky.turbulence);
+			set(Data::kWindTurbulence, SnowRules::Sway(a_sky.turbulence));
 			set(Data::kTransDelta, a_sky.comes);
 			set(Data::kBeginPrecip, 0x80);
 			set(Data::kEndPrecip, 0xFF);
@@ -353,6 +478,8 @@ namespace Snow
 	void OnDataReady()
 	{
 		PutStars();
+		HookCover();
+		HookPlace();
 		const auto rain = RE::TESForm::GetFormByID<RE::BGSShaderParticleGeometryData>(RAIN);
 		if (!rain || rain->data.size() < kSettings) {
 			REX::WARN("Snow: the game's rain is not as known ({} settings): no snow", rain ? rain->data.size() : 0);
@@ -481,7 +608,7 @@ namespace Snow
 	std::string Describe()
 	{
 		const auto days = WorldClock::OwnDays();
-		return std::format("snow: made={} ours={:08X} sets={} next={:08X} in={:.1f}h {}", made, leading.Ours(), sets, forecast.Next(),
+		return std::format("snow: made={} aims={} way=({:.2f},{:.2f},{:.2f}) box={:.0f} cover={} mended={} ours={:08X} sets={} next={:08X} in={:.1f}h {}", made, aims, lastWay.x, lastWay.y, lastWay.z, lastBox, steeper, mended, leading.Ours(), sets, forecast.Next(),
 			days && forecast.Next() != 0 ? (forecast.Until() - *days) * 24.0 : 0.0, SkyShow::Describe());
 	}
 }

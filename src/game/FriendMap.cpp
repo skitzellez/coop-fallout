@@ -131,6 +131,7 @@ namespace FriendMap
 		constexpr auto        READ_AGAIN = std::chrono::seconds(30);
 		std::chrono::steady_clock::time_point lastRead;
 		std::uint32_t                         reads = 0;
+		std::set<std::uint32_t>               doorless;  // interiors read again for and still not among them: not read for again
 		// What the last read went through (dev: friendmap doors).
 		struct DoorScan
 		{
@@ -243,7 +244,7 @@ namespace FriendMap
 						++scan.unresolved;
 						continue;
 					}
-					found.emplace_back(FriendMapPlace::Door{ cell->GetFormID(), 0, 0, { data->position.x, data->position.y } }, data->linkedDoor);
+					found.emplace_back(FriendMapPlace::Door{ cell->GetFormID(), 0, 0, { data->position.x, data->position.y }, { ref->data.location.x, ref->data.location.y } }, data->linkedDoor);
 				}
 			}
 			for (auto& [door, handle] : found) {
@@ -288,11 +289,21 @@ namespace FriendMap
 			return std::nullopt;
 		}
 
+		void LookForDoorsOf(std::uint32_t a_cell)
+		{
+			if (!doorsRead) {
+				ReadDoors();
+			} else if (!doors.Knows(a_cell) && !doorless.contains(a_cell) && std::chrono::steady_clock::now() - lastRead >= READ_AGAIN) {
+				ReadDoors();
+				if (!doors.Knows(a_cell)) {
+					doorless.insert(a_cell);  // the compass asks every frame, and a read takes 10 ms
+				}
+			}
+		}
+
 		std::optional<FriendMapPlace::Spot> DoorWayOut(std::uint32_t a_cell)
 		{
-			if (!doorsRead || (!doors.Knows(a_cell) && std::chrono::steady_clock::now() - lastRead >= READ_AGAIN)) {
-				ReadDoors();
-			}
+			LookForDoorsOf(a_cell);
 			return doors.ExteriorOf(a_cell);
 		}
 
@@ -834,6 +845,36 @@ namespace FriendMap
 				target.world.at.y, target.local.shown, target.local.at.x, target.local.at.y, target.inside);
 		}
 		return out;
+	}
+
+	std::optional<Way> WayTo(const Protocol::PlayerState& a_friend)
+	{
+		MainThread::Assert("FriendMap::WayTo");
+		const auto player = RE::PlayerCharacter::GetSingleton();
+		const auto cell = player ? player->GetParentCell() : nullptr;
+		if (!cell || (a_friend.cell == 0 && a_friend.worldspace == 0)) {
+			return std::nullopt;
+		}
+		const Point theirs{ a_friend.x, a_friend.y };
+		if (cell->IsInterior()) {
+			const auto ours = cell->GetFormID();
+			if (a_friend.cell == ours) {
+				return Way{ theirs, CompassGuide::Where::kHere };
+			}
+			LookForDoorsOf(ours);
+			const auto door = doors.Toward(ours, a_friend.cell);
+			if (!door) {
+				return std::nullopt;
+			}
+			return Way{ *door, a_friend.cell != 0 ? CompassGuide::Where::kInside : CompassGuide::Where::kOutside };
+		}
+		const auto world = MapWorld(cell->worldSpace);
+		if (a_friend.cell == 0) {
+			// The worldspaces inside another (Diamond City in the Commonwealth) share its coordinates.
+			return world != 0 && MapWorld(a_friend.worldspace) == world ? std::optional{ Way{ theirs, CompassGuide::Where::kHere } } : std::nullopt;
+		}
+		const auto out = WayOut(a_friend.cell);
+		return out && world != 0 && out->worldspace == world ? std::optional{ Way{ out->at, CompassGuide::Where::kInside } } : std::nullopt;
 	}
 
 	std::string DoorsProbe(std::string_view a_args)
