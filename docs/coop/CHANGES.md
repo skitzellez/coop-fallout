@@ -5,13 +5,22 @@ Changes made by Skitzelles, October to December 2026.
 
 | Version | Built on | Source |
 |---|---|---|
+| 2.3.0 | F4Multiplayer 0.40.2 | [`coop-2.3`](https://github.com/skitzellez/coop-fallout/tree/coop-2.3) |
 | 2.2.0 | F4Multiplayer 0.38.0 | [`coop-2.2`](https://github.com/skitzellez/coop-fallout/tree/coop-2.2) |
 | 2.1.0 | F4Multiplayer 0.38.0 | [`coop-2.1`](https://github.com/skitzellez/coop-fallout/tree/coop-2.1) |
 | 2.0.0 | F4Multiplayer 0.38.0 | [`coop-2.0`](https://github.com/skitzellez/coop-fallout/tree/coop-2.0) |
 | 0.1.0 | F4Multiplayer commit `0bc9d14` | [`coop`](https://github.com/skitzellez/coop-fallout/tree/coop) |
 
-Every changed file of 2.2:
-[compare it with F4Multiplayer 0.38.0](https://github.com/skitzellez/coop-fallout/compare/11918537d3...coop-2.2).
+Every changed file of 2.3:
+[compare it with F4Multiplayer 0.40.2](https://github.com/Jolley71717/F4Multiplayer/compare/v0.40.2...skitzellez:coop-fallout:coop-2.3).
+
+## Added in 2.3
+- F4Multiplayer 0.40.2 as the base
+- The player who stands by an NPC has the talk, and a leftover scene no longer keeps NPCs from answering
+- Seats, beds and led NPCs agree in both games; each player's dog is told from the friend's
+- The host's game saves soon after a friend builds
+- A bigger compass marker for a friend, with name, distance and direction
+- Snow without empty areas, and slower plants in strong wind
 
 ## Added in 2.2
 - Silver, a second dog for the player whose friend has Dogmeat

@@ -1,4 +1,16 @@
-# How COOP Fallout 2.2 was tested
+# How COOP Fallout 2.3 was tested
+
+| What | Result |
+|---|---|
+| Automated tests | 6,632 run. One timing check failed once on a busy PC, then passed 546 repeats |
+| Player 2 talks to Sturges, with the host far away and beside them | Works, and the quest goes on for both players |
+| Player 2 builds turrets and water pumps for the Sanctuary quest | They count in both games |
+| Player 2 builds, both games close and start again | The pieces are still there |
+| Dogmeat and Silver, with the players together and far apart | Each copy stays with the real dog |
+| Nick Valentine followed by player 2 alone | He keeps walking |
+| Opening a session saved with 2.2 | Works |
+
+## Version 2.2
 
 | What | Result |
 |---|---|
@@ -24,7 +36,9 @@ After those tests only the look of the snowflakes and ash changed; both were the
 Version 2.0 was also played on two PCs.
 
 ## Not tried yet
-- Versions 2.1 and 2.2 on two real PCs
+- Versions 2.1 to 2.3 on two real PCs
+- One player waiting or sleeping while the other plays
+- How plants look in strong wind
 - Fights with Silver, and the host as the one who gets him
 - Both players at the same shopkeeper
 - Whole missions from start to end

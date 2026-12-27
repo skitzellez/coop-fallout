@@ -41,11 +41,15 @@ by Jolley71717, with a co-op layer on top.
 > **No game files are included, and none ever will be.** Every player needs their own copy of Fallout 4 on Steam.
 > F4SE and the Address Library come from their own pages (links below), not from this project.
 
-## 🆕 New in 2.2: a dog for each of you
+## 🆕 New in 2.3: player 2 gets a real part in the story
 
-- **Silver.** Your friend already has Dogmeat? Ask him to come along, and a dog of your own comes instead: silver coat,
-  his own name, and all that Dogmeat does. Both of you see him
-- **Automatic updates.** `2 - Play Co-op` looks for a new version each time and installs it before the game starts
+- **Quest talks for either player.** Sturges and others now talk to whoever stands with them, not only to the host
+- **Player 2's builds stay.** The host's game saves soon after a friend builds
+- **A better compass marker** for your friend: bigger, with name and distance, and red when they are down
+- **People in towns** sit, sleep and stand in the same place for both of you
+- **Dogmeat and Silver** each follow their own player, and snow falls all around you
+
+From 2.2: Silver, a dog of your own when your friend already has Dogmeat, and automatic updates.
 
 ## 🌨️ Weather and starry nights
 
@@ -146,7 +150,7 @@ On a controller, hold **View** (or Share) and press the D-pad: **Up** opens the 
 
 ## 🧪 How it was tested
 
-Version 2.2 passed about 6,400 automated tests and was played with two games at once on one PC. Two real PCs were last used
+Version 2.3 passed about 6,600 automated tests and was played with two games at once on one PC. Two real PCs were last used
 with 2.0. What nobody has tried yet is listed in [Testing](docs/coop/TESTING.md).
 
 ## 🗺️ Roadmap
@@ -176,8 +180,8 @@ Open an [issue](https://github.com/skitzellez/coop-fallout/issues) and attach `F
 ## 📜 License
 
 GPL-3.0-or-later with the Modding and Linking exceptions, the same as F4Multiplayer: see [LICENSE](LICENSE) and
-[EXCEPTIONS](EXCEPTIONS). The source of version 2.2 is in the
-[`coop-2.2`](https://github.com/skitzellez/coop-fallout/tree/coop-2.2) branch; how it differs from F4Multiplayer is in
+[EXCEPTIONS](EXCEPTIONS). The source of version 2.3 is in the
+[`coop-2.3`](https://github.com/skitzellez/coop-fallout/tree/coop-2.3) branch; how it differs from F4Multiplayer is in
 [Changes](docs/coop/CHANGES.md).
 
 Fallout and Fallout 4 are trademarks of Bethesda Softworks LLC, a ZeniMax Media company. COOP Fallout is a fan-made
