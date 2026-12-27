@@ -10,6 +10,14 @@
 | Nick Valentine followed by player 2 alone | He keeps walking |
 | Opening a session saved with 2.2 | Works |
 
+## Version 2.3.1
+
+| What | Result |
+|---|---|
+| Automated tests | 6,633 run, 0 failed |
+| Down with nobody helping: player 2 outdoors, the host indoors | After 45 seconds they wake up in Sanctuary |
+| A friend helps before the time is up | They get up where they fell |
+
 ## Version 2.2
 
 | What | Result |

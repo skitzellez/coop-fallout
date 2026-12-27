@@ -5,6 +5,7 @@ Changes made by Skitzelles, October to December 2026.
 
 | Version | Built on | Source |
 |---|---|---|
+| 2.3.1 | F4Multiplayer 0.40.2 | [`coop-2.3`](https://github.com/skitzellez/coop-fallout/tree/coop-2.3) |
 | 2.3.0 | F4Multiplayer 0.40.2 | [`coop-2.3`](https://github.com/skitzellez/coop-fallout/tree/coop-2.3) |
 | 2.2.0 | F4Multiplayer 0.38.0 | [`coop-2.2`](https://github.com/skitzellez/coop-fallout/tree/coop-2.2) |
 | 2.1.0 | F4Multiplayer 0.38.0 | [`coop-2.1`](https://github.com/skitzellez/coop-fallout/tree/coop-2.1) |
@@ -13,6 +14,9 @@ Changes made by Skitzelles, October to December 2026.
 
 Every changed file of 2.3:
 [compare it with F4Multiplayer 0.40.2](https://github.com/Jolley71717/F4Multiplayer/compare/v0.40.2...skitzellez:coop-fallout:coop-2.3).
+
+## Changed in 2.3.1
+- A downed player nobody helps in 45 seconds wakes up in the nearest town they know, instead of watching their friend
 
 ## Added in 2.3
 - F4Multiplayer 0.40.2 as the base
