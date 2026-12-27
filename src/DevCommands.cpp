@@ -4060,7 +4060,7 @@ namespace DevCommands
 			}
 			RE::NEW_REFR_DATA place;
 			place.location = from->data.location;
-			place.direction = from->data.angle;
+			place.direction = {};
 			place.object = spline;
 			const auto cell = from->GetParentCell();
 			place.interior = cell && cell->IsInterior() ? cell : nullptr;

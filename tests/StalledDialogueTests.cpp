@@ -461,3 +461,26 @@ TEST("stalled dialogue: input for a while makes the lines new again, in the same
 		t += 46s;
 	}
 }
+
+TEST("stalled dialogue: a player who only looks away from a speaker of ours is never thrown out; from a friend's, as before")
+{
+	using StalledDialogue::LookedAway;
+	CHECK(LookedAway(true, false, false, 0.0f, true, false, true));    // the choices wait, the crosshair is elsewhere
+	CHECK(!LookedAway(true, true, false, 0.0f, true, false, true));    // shown, and still no input: something else holds it
+	CHECK(!LookedAway(true, false, false, 0.0f, true, false, false));  // no answer is waited for
+	CHECK(!LookedAway(true, false, false, 0.0f, true, true, true));    // the dialogue camera shows them wherever they look
+	CHECK(!LookedAway(true, false, true, 0.0f, true, false, true));
+	CHECK(!LookedAway(true, false, false, 0.0f, false, false, true));
+
+	const auto             t0 = Clock::now();
+	auto                   away = Held();
+	away.lookedAway = true;
+	StalledDialogue::Watch watch;
+	CHECK(!AnyEnd(watch, away, t0, t0 + 10min));
+	CHECK(AnyEnd(watch, Held(), t0 + 10min, t0 + 10min + StalledDialogue::STALL + 1s));  // held for real after all
+
+	auto friends = Held(true);
+	friends.lookedAway = true;
+	StalledDialogue::Watch other;
+	CHECK(AnyEnd(other, friends, t0, t0 + StalledDialogue::FOREIGN + 1s));
+}

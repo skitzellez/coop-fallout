@@ -21,8 +21,9 @@
 // changed, the scene's phase moved on. A speaker, scene and phase counts only the first time it is seen in this stretch, and
 // so does a line: a silent scene that goes round between the same phases by itself, or an NPC who says the same few lines
 // to a player who can't answer (Austin of Vault 81, one every 43 s), would start the wait over for ever. There is a set
-// number of either, so the wait always runs out. Only progress starts the wait over. Three things hold it where it is, and none is
-// progress nor stall: a line being said, new or not (nobody is cut off in the middle of one), input on (a player reading their choices, for minutes if they like, can still answer or leave), and
+// number of either, so the wait always runs out. Only progress starts the wait over. Four things hold it where it is, and none is
+// progress nor stall: a line being said, new or not (nobody is cut off in the middle of one), input on (a player reading their choices, for minutes if they like, can still answer or leave),
+// our player only looking away from a speaker of ours whose choices wait (LookedAway), and
 // a loading screen or a menu that stops the game (a barter or container the conversation opened, the pause menu). Input
 // coming on for a moment must not start the wait over: held by a friend's NPC in Vault 81's greeting it went on and off
 // by itself, no key ended the conversation, and the game had to be restarted.
@@ -64,6 +65,15 @@ namespace StalledDialogue
 		return a_loading || a_stoppingMenu || !a_menuMode || *a_menuMode > (a_dialogueMenu ? 1u : 0u);
 	}
 
+	// Whether input is off only because our player looks elsewhere. Out of the dialogue camera the menu shows its choices, and
+	// takes an answer, only with the speaker under the crosshair (+BAF9C0: overSceneActor is the pick, 1.11.240); everything
+	// else it asks for is there. A look back brings the choices back, and walking off ends the talk the game's own way: the
+	// host, looking round their settlement in the middle of a talk, had it ended as stuck six times in an evening (2026-12-26).
+	[[nodiscard]] constexpr bool LookedAway(bool a_menuOpen, bool a_shown, bool a_needEnter, float a_buttonTimer, bool a_helpButton, bool a_dialogueCamera, bool a_actionRunning)
+	{
+		return a_menuOpen && !a_shown && !a_needEnter && a_buttonTimer <= 0.0f && a_helpButton && !a_dialogueCamera && a_actionRunning;
+	}
+
 	// Which line is being said. All 0: one that can't be named, which counts once like any other.
 	struct Line
 	{
@@ -88,6 +98,7 @@ namespace StalledDialogue
 		bool          sceneForeign = false;  // the scene itself is: our game runs none of its NPCs, so it may be stopped here
 		bool          pressed = false;     // our player activated the speaker just before (an E on it)
 		bool          paused = false;      // Paused: the wait holds still
+		bool          lookedAway = false;  // LookedAway: the choices are only out of sight
 	};
 
 	enum class Step
@@ -148,7 +159,7 @@ namespace StalledDialogue
 				return Step::kWait;
 			}
 			inputOn = {};
-			if (moved || a_facts.talking) {
+			if (moved || a_facts.talking || (a_facts.lookedAway && !a_facts.foreign)) {
 				return Step::kWait;
 			}
 			still += step;

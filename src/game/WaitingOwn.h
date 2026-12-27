@@ -155,6 +155,14 @@ namespace WaitingOwn
 			return out;
 		}
 
+		template <class Fn>
+		void ForEach(Fn&& a_fn) const
+		{
+			for (const auto& [ref, piece] : pieces) {
+				a_fn(piece);
+			}
+		}
+
 		[[nodiscard]] bool AnyAt(std::uint32_t a_bench) const
 		{
 			return std::ranges::any_of(pieces, [&](const auto& a_entry) { return a_entry.second.bench == a_bench; });

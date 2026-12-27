@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -301,6 +302,29 @@ namespace WorkshopNumbers
 		Clock::time_point                          next{};
 	};
 
+	// What a friend's own pieces that wait for the host's game are worth at a settlement (WaitingOwn.h): the host's figures
+	// can't hold them until its game has built them, and the friend's bar would say their pump gives nothing.
+	struct Waiting
+	{
+		float power = 0.0f;
+		float food = 0.0f;
+		float water = 0.0f;
+		float defense = 0.0f;
+		float beds = 0.0f;
+	};
+
+	// The host's figures with those on top (the figures alone: ratings and people stay the host's).
+	[[nodiscard]] constexpr Figures With(Figures a_figures, const Waiting& a_waiting)
+	{
+		const auto add = [](std::uint16_t& a_figure, float a_more) { a_figure = Count(a_figure + (a_more > 0.0f ? static_cast<int>(a_more) : 0)); };
+		add(a_figures.power, a_waiting.power);
+		add(a_figures.food, a_waiting.food);
+		add(a_figures.water, a_waiting.water);
+		add(a_figures.defense, a_waiting.defense);
+		add(a_figures.beds, a_waiting.beds);
+		return a_figures;
+	}
+
 	// A friend's game: the host's settlements' figures, as the server told them.
 	class Heard
 	{
@@ -309,10 +333,25 @@ namespace WorkshopNumbers
 		bool Take(const Protocol::BenchNumbers& a_word) { return book.Take(a_word).has_value(); }
 
 		// A welcome (the server tells them again) or a lost connection. Whether anything was held.
-		bool Clear() { return book.Clear(); }
+		bool Clear()
+		{
+			waiting.clear();
+			return book.Clear();
+		}
 
-		// The host's figures at that settlement; none: it isn't the host's as far as we were told, or nothing has come yet.
-		[[nodiscard]] std::optional<Figures> Of(std::uint32_t a_bench) const { return book.Of(a_bench); }
+		// What our own waiting pieces are worth now, by workbench: all of it, each time.
+		void SetWaiting(std::map<std::uint32_t, Waiting> a_waiting) { waiting = std::move(a_waiting); }
+
+		// The host's figures at that settlement, with our waiting pieces' worth; none: it isn't the host's as far as we were
+		// told, or nothing has come yet.
+		[[nodiscard]] std::optional<Figures> Of(std::uint32_t a_bench) const
+		{
+			auto figures = book.Of(a_bench);
+			if (const auto it = waiting.find(a_bench); figures && it != waiting.end()) {
+				figures = With(*figures, it->second);
+			}
+			return figures;
+		}
 
 		// Whether the settlement is the host's for the figures: exactly while we hold figures for it.
 		[[nodiscard]] bool Hosts(std::uint32_t a_bench) const { return book.Holds(a_bench); }
@@ -321,14 +360,15 @@ namespace WorkshopNumbers
 		// (our own world's figure).
 		[[nodiscard]] std::optional<int> OnBar(std::uint32_t a_bench, Bar a_what) const
 		{
-			const auto figures = book.Of(a_bench);
+			const auto figures = Of(a_bench);
 			return figures ? std::optional{ Shown(*figures, a_what) } : std::nullopt;
 		}
 
 		[[nodiscard]] std::size_t Benches() const { return book.Benches(); }
 
 	private:
-		BenchNumbersBook::Book book;
+		BenchNumbersBook::Book            book;
+		std::map<std::uint32_t, Waiting> waiting;
 	};
 
 	// A friend's game: the worth of friends' pieces to put on our workbenches (ResourceMirror::Tally::Totals, by workbench)

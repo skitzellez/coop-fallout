@@ -8488,17 +8488,31 @@ the game, as a word that names the piece (`kWaitingPieces`). Either is done to t
 (`ChangedWhileWaiting`: theirs stays, and the host's is asked to go); scrapped by another friend, it goes; refused, it stays the
 player's own. A piece the game didn't keep itself is taken for the one meant only if it is of that object and stands within 16
 units of the place (`IsMeant`), as the player may have loaded a save from before it. All the named pieces that are here are put
-in the book before any is acted on (`Recognise`), or a lamp would count as the player's own on a table that is taken over first. A wire to a waiting piece is taken off and
-not asked, as it would be cut when the piece is taken over (`WireKind::kWaits`); it can be strung once the host has been there.
+in the book before any is acted on (`Recognise`), or a lamp would count as the player's own on a table that is taken over first. A wire between two of the player's own waiting
+pieces stays theirs; one from a waiting piece to a copy is taken off, as nothing can string it in one game. Either way its two ends are
+remembered (`src/game/WaitingWires.h`), and once both are the host's (`Adopt`), the wire is asked for by itself, looked at every second
+(`AskWaitingWires`). The pairs are in memory only: a friend who quits before the host has been there strings those wires again. What the
+waiting pieces are worth (power, water, beds, defense) is added to the host's figures on the friend's workshop bar until each is made.
 The engine takes a piece away with what it stood on and tells nobody, so those that wait are looked at in turn, and one that is
 gone by the audit's rules is reported scrapped (`Absence`). `wsmode` counts it (`away: told= builds= edits= words= adopted=
-removed= gone= wiresOff=`). Not run in a game yet; tests/WaitingOwnTests.cpp has the rules.
+removed= gone= wiresOff= wiresLater= wiresLaterAsked=`). Run with two games on one PC (builds, wires and figures; not settlers'
+jobs or two PCs); tests/WaitingOwnTests.cpp and tests/WaitingWiresTests.cpp have the rules.
 The host's game knows a request that waited by its number. It judges nearness by where the friend stood as they asked, and
 doesn't judge the edit rule again. A repeat of one it did is answered as it went (`Served`), and a build with no memory of it
 (the game crashed or started again after making it) is answered with the piece of its object that stands at its spot, within 4
 units and at the same angles, unless that one was made for another request (`GaveToAnother`). The same refusal, which comes every
 few seconds while the host is away, is logged once. Once nothing more was built for 8 s, the host is told how many pieces each
 friend built (`Built`). tests/WaitingServedTests.cpp has the rules.
+
+**A wire's shape.** The spline's place, half extents and thickness are in the world's axes (+38DB50, ID 2195071), so the wire
+reference has no angles, and the shaping leaves its thickness alone: workshop mode sets 1.5 (+392540), the extra's own default is 10.
+`MakeWire` gives both; `StraightenWires` puts right the ones older versions saved. A wire's extra list may hold the shape data once
+only (`src/game/DoubledExtra.h`): `SetBendableSplineInfo` (+2915A0, ID 2190623) adds it when it finds none, and called while the
+loader builds the wire's 3D, which does the same, both added one. The save keeps both. Loading any save over that wire
+then closes the game: the list's walk in +294760 (ID 2190664) finds the type, the bit that says it is there was cleared with the
+first one, and +2B10D0 writes 24 bytes to null + 0x18. Seen in 2.3.1's own saves; every load over a wired settlement failed, a
+load from the main menu didn't. `SingleShape` takes the later ones out: once a wire is drawn, as a cell attaches, before a save and
+before a load (`shapesDoubled=`).
 
 **A build (phase 1).** The friend's workshop mode places the piece as ever (they paid for it, from the shared bench when
 storage is shared). Its placed event, under the rule, becomes a numbered request instead of a report
@@ -9005,7 +9019,7 @@ the settlement is refused, as a store refuses it; its move would be written into
 keep drawing it where it was), and pass the engine's own four tests: `WorkshopCanSelectRef` 2194958 (what Accept asks before a
 grab), `TESObjectREFR::CanBeMoved` 2200898 (what the grab asks at `UpdateActiveEdit`+0x6E4: true for any reference made in the
 game, and for a pre-placed one by its base's kind; the engine's grab does not refuse one that fails it but marks it before moving
-it, which a move for a friend never does), `WorkshopCanScrapRef` and `CanStoreRef`. Furniture someone uses or has reserved (a
+it, which a move for a friend never does), and one of `WorkshopCanScrapRef` and `CanStoreRef` (a planted crop is stored, never scrapped). Furniture someone uses or has reserved (a
 settler asleep in the bed, the host in the chair: the reference's furniture markers, `Equipment::FrameUseOf`) is busy. Everything
 else is a plain refusal (`SharedMove::Refusal`, in the order the host looks): the workbench and the setting as a
 scrap, `kHostBusy` while the host's workshop mode is open elsewhere, `kNoSuchPiece`, `kNotWorkshopItem` (an

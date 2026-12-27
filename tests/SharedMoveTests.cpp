@@ -507,7 +507,7 @@ TEST("shared move: the host's game refuses a piece it doesn't know, an actor, on
 	CHECK(Refusal(facts, Movable()) == Why::kNoSuchPiece);
 
 	auto move = Movable();
-	move.target.canStore = false;  // a settler or a companion: the engine's own store test refuses it
+	move.target.canScrap = move.target.canStore = false;  // a settler or a companion: the engine's own store test refuses it
 	move.actor = true;
 	CHECK(Refusal(Servable(), move) == Why::kNotWorkshopItem);
 	move = Movable();
@@ -587,12 +587,19 @@ TEST("shared move: the host's own piece is movable only when it was built in thi
 	target.builtHere = false;
 	CHECK(JudgeTarget(target) == TargetRule::kPrePlaced);
 
-	// Each of the engine's four tests refuses on its own.
-	for (const auto test : { &Target::canSelect, &Target::canBeMoved, &Target::canScrap, &Target::canStore }) {
+	// The two the grab asks refuse on their own.
+	for (const auto test : { &Target::canSelect, &Target::canBeMoved }) {
 		target = Built();
 		target.*test = false;
 		CHECK(JudgeTarget(target) == TargetRule::kEngineRefuses);
 	}
+
+	// A planted crop can't be scrapped but is stored, and moved: movable. Neither: no settlement piece.
+	target = Built();
+	target.canScrap = false;
+	CHECK(JudgeTarget(target) == TargetRule::kMovable);
+	target.canStore = false;
+	CHECK(JudgeTarget(target) == TargetRule::kEngineRefuses);
 
 	// Furniture someone is in.
 	target = Built();
@@ -619,7 +626,7 @@ TEST("shared move: the host's game refuses a piece that came with the settlement
 	move.target.builtHere = false;
 	CHECK(Refusal(Servable(), move) == Why::kNotWorkshopItem);
 
-	for (const auto test : { &Target::canSelect, &Target::canBeMoved, &Target::canScrap, &Target::canStore }) {
+	for (const auto test : { &Target::canSelect, &Target::canBeMoved }) {
 		move = Movable();
 		move.target.*test = false;
 		CHECK(Refusal(Servable(), move) == Why::kNotWorkshopItem);
@@ -674,7 +681,7 @@ TEST("shared move: the host's game refuses furniture someone is using as busy: a
 	// An actor is no workshop piece, used or not.
 	move = Movable();
 	move.target.inUse = true;
-	move.target.canStore = false;
+	move.target.canScrap = move.target.canStore = false;
 	move.actor = true;
 	CHECK(Refusal(Servable(), move) == Why::kNotWorkshopItem);
 }

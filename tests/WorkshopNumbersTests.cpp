@@ -499,3 +499,25 @@ TEST("settlement figures: every half minute the host's game tells every settleme
 	REQUIRE(third.size() == 1);
 	CHECK(!server.Take(third[0]));  // nothing changed: the friends hear nothing
 }
+
+TEST("settlement figures: what a friend built while the host was away counts on their bar until the host's game has it")
+{
+	WorkshopNumbers::Heard heard;
+	auto  figures = NotOurs(RED_ROCKET);
+	figures.flags = Figures::kHosts;
+	figures.power = 5;
+	figures.water = 12;
+	figures.population = 3;
+	Protocol::BenchNumbers word;
+	word.benches.push_back(figures);
+	REQUIRE(heard.Take(word));
+	heard.SetWaiting({ { RED_ROCKET, WorkshopNumbers::Waiting{ 3.0f, 0.0f, 10.0f, -4.0f, 1.0f } }, { 0x1234u, WorkshopNumbers::Waiting{ 9.0f } } });
+	CHECK(heard.OnBar(RED_ROCKET, WorkshopNumbers::Bar::kPower) == 8);
+	CHECK(heard.OnBar(RED_ROCKET, WorkshopNumbers::Bar::kWater) == 22);
+	CHECK(heard.OnBar(RED_ROCKET, WorkshopNumbers::Bar::kDefense) == 0);
+	CHECK(heard.OnBar(RED_ROCKET, WorkshopNumbers::Bar::kBeds) == 1);
+	CHECK(heard.OnBar(RED_ROCKET, WorkshopNumbers::Bar::kPopulation) == 3);
+	CHECK(!heard.OnBar(0x1234u, WorkshopNumbers::Bar::kPower));  // not the host's: our own game's figures, which hold them
+	heard.SetWaiting({});                       // built by the host's game: in its figures from now on
+	CHECK(heard.OnBar(RED_ROCKET, WorkshopNumbers::Bar::kPower) == 5);
+}

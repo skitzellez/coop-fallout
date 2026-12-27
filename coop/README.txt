@@ -1,4 +1,4 @@
-COOP FALLOUT 2.2
+COOP FALLOUT 2.3
 Two players (or more) in one Fallout 4 world.
 
 WHAT YOU NEED

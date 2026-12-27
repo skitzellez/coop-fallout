@@ -507,6 +507,9 @@ namespace Dialogue
 			const auto people = paused ? People{} : LookAtPeople(speaker.get(), scene);  // nothing of the world looked at under a loading screen
 			// Not the session's scene: only a friend's stages end that one here (SceneHold).
 			const bool sceneForeign = scene && scene->GetFormID() != QuestSync::SessionScene() && (people.sceneElsewhere || ForeignScene::IsForeign(SceneNow(a_now)));
+			const auto camera = RE::PlayerCamera::GetSingleton();
+			const bool lookedAway = StalledDialogue::LookedAway(a_topics->menuOpen, a_topics->overSceneActor, a_topics->needEnterDialogueAction, a_topics->buttonShowTimer, a_topics->showHelpButton,
+				camera && camera->QCameraEquals(RE::CameraStates::kDialogue), PlayerDialogueActions(scene).second > 0);
 			const bool anothers = runner != 0 || (actor && Puppets::IsPuppet(actor)) || sceneForeign;
 			const auto step = stall.Update({
 											   .open = true,
@@ -520,6 +523,7 @@ namespace Dialogue
 											   .sceneForeign = sceneForeign,
 											   .pressed = speakerId != 0 && speakerId == activatedRef && a_now - activatedAt < ForeignScene::ACTIVATION,
 											   .paused = paused,
+											   .lookedAway = lookedAway,
 										   },
 				a_now);
 			if (!stall.GaveUp()) {

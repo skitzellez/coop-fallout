@@ -321,7 +321,7 @@ namespace SharedMove
 		                 // in every game, its move would be written into the host's save, and pre-merged scenery would keep
 		                 // drawing it where it was. (The engine's own grab marks such a reference before it moves it:
 		                 // UpdateActiveEdit, where CanBeMoved says no. A move for a friend never does.)
-		kEngineRefuses,  // workshop mode would not let it be picked up, moved, scrapped or stored: no settlement piece
+		kEngineRefuses,  // workshop mode would not let it be picked up or moved, or neither scrapped nor stored: no settlement piece
 		kInUse,          // someone is in it: the move would take the furniture from under them
 	};
 
@@ -330,7 +330,9 @@ namespace SharedMove
 		if (!a_target.builtHere) {
 			return TargetRule::kPrePlaced;
 		}
-		if (!a_target.canSelect || !a_target.canBeMoved || !a_target.canScrap || !a_target.canStore) {
+		// The grab asks only the first two. A planted crop is stored and moved but never scrapped, so one of the last two is
+		// enough to say it is a settlement piece (asking for both, a friend could never move a crop).
+		if (!a_target.canSelect || !a_target.canBeMoved || (!a_target.canScrap && !a_target.canStore)) {
 			return TargetRule::kEngineRefuses;
 		}
 		if (a_target.inUse) {
